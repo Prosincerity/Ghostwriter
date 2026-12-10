@@ -18,13 +18,39 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class DictionarySearchInstrumentedTest {
     @Test
+    fun authoritativeFieldsAndIndexedTokenBoundaries() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(dir, "wiktionary.db"), listOf(
+            Row("input", "ats", "s t a", "a"),
+            Row("split", "[ˈhats]", "[ s t a ˈh ]", "a"),
+            Row("joined", "[ˈhats]", "[ ts a ˈh ]", "a"),
+            Row("dotted", "/ˈhat.s/", "/ s . t a ˈh /", "a"),
+            Row("switch", "ˈhats(en)", "(en) s t a ˈh", "a"),
+            Row("marked", "hˈˌats", "s t ˈˌa h", "a"),
+        ))
+        val search = DictionarySearch(installer)
+        val result = runBlocking { search.search("INPUT", "de", DictionarySearchMode.RHYME) }
+        assertEquals(setOf("split", "dotted", "switch", "marked"), result.matches.map { it.word }.toSet())
+        installer.openReadOnly("de", DictionarySource.WIKTIONARY)!!.use { db ->
+            val query = DictionaryTokenQuery(listOf("s"), true)
+            val plan = mutableListOf<String>()
+            db.rawQuery("EXPLAIN QUERY PLAN " + query.sql, query.arguments).use { cursor ->
+                while (cursor.moveToNext()) plan += cursor.getString(3)
+            }
+            assertTrue(plan.toString(), plan.any { "SEARCH" in it && "idx_ipa_reversed" in it })
+            assertFalse(plan.toString(), plan.any { "SCAN dictionary" in it })
+        }
+    }
+
+    @Test
     fun doubleRhymesRejectWeakAnchorsFromBothSources() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
         val rows = listOf(
             germanRow("Bande", "/ˈbandə/"), germanRow("Bote", "/ˈboːtə/"),
             germanRow("Kante", "/ˈkantə/"), germanRow("Note", "/ˈnoːtə/"),
-            germanRow("Kantenote", "/ˈkantəˌnoːtə/"),
+            germanRow("kantenote", "/ˈkantəˌnoːtə/"),
             germanRow("Kurz", "/ˈban/"), germanRow("Winzig", "/ˈaə/"),
             germanRow("Endbetont", "/baˈtə/"), germanRow("Kurzote", "/ˈboː/"),
             germanRow("Endbote", "/boːˈtə/"), germanRow("Winzignote", "/ˈaəˌnoːtə/"),
@@ -36,7 +62,7 @@ class DictionarySearchInstrumentedTest {
 
         val result = runBlocking { search.search("Bande Bote", "de", DictionarySearchMode.DOUBLE_RHYME) }
 
-        assertEquals(listOf("Kantenote"), result.matches.map { it.word })
+        assertEquals(listOf("kantenote"), result.matches.map { it.word })
         assertFalse(result.hasNext)
     }
 
@@ -48,10 +74,10 @@ class DictionarySearchInstrumentedTest {
             germanRow("bleibe", "/ˈblaɪ̯bə/"), germanRow("Straße", "/ˈʃtʁaːsə/"),
             germanRow("Keine", "/ˈkaɪ̯nə/"), germanRow("Frage", "/ˈfʁaːɡə/"),
             germanRow("Geisel", "/ˈɡaɪ̯zl̩/"), germanRow("nehmen", "/ˈneːmən/"),
-            germanRow("Geiselnahme", "/ˈɡaɪ̯zl̩ˌnaːmə/"), germanRow("Seife", "/ˈzaɪ̯fə/"),
+            germanRow("geiselnahme", "/ˈɡaɪ̯zl̩ˌnaːmə/"), germanRow("Seife", "/ˈzaɪ̯fə/"),
             germanRow("Seifen", "/ˈzaɪ̯fn̩/"), germanRow("Blase", "/ˈblaːzə/"),
-            germanRow("Seifenblase", "/ˈzaɪ̯fn̩ˌblaːzə/"), germanRow("Seite", "/ˈzaɪ̯tə/"),
-            germanRow("Seiten", "/ˈzaɪ̯tn̩/"), germanRow("Seitenstraße", "/ˈzaɪ̯tn̩ˌʃtʁaːsə/"),
+            germanRow("seifenblase", "/ˈzaɪ̯fn̩ˌblaːzə/"), germanRow("Seite", "/ˈzaɪ̯tə/"),
+            germanRow("Seiten", "/ˈzaɪ̯tn̩/"), germanRow("seitenstraße", "/ˈzaɪ̯tn̩ˌʃtʁaːsə/"),
         ))
         // Native eSpeak keeps its data path for the process lifetime. The dictionary
         // fixture is temporary, so use the stable app context for bundled engine data.
@@ -64,7 +90,7 @@ class DictionarySearchInstrumentedTest {
         val result = runBlocking {
             DictionarySearch(installer, pronunciations).search("bleibe Straße", "de", DictionarySearchMode.DOUBLE_RHYME)
         }
-        assertEquals(setOf("Geiselnahme", "Seifenblase", "Seitenstraße", "Keine + Frage"),
+        assertEquals(setOf("geiselnahme", "seifenblase", "seitenstraße", "keine + frage"),
             result.matches.map { it.word }.toSet())
         assertTrue(result.matches.take(3).all { it.source == PronunciationSource.WIKTIONARY })
         val components = result.matches.flatMap { it.components }.map { it.lowercase() }
@@ -106,12 +132,12 @@ class DictionarySearchInstrumentedTest {
             try {
                 repeat(205) { index ->
                     db.execSQL("INSERT INTO dictionary VALUES (?, ?, ?, ?)", arrayOf(
-                        "rhyme${index.toString().padStart(3, '0')}", "/ˈbæt/", "tæbˈ", "æ",
+                        "rhyme${index.toString().padStart(3, '0')}", "/ˈbæt/", "/ t æ ˈb /", "æ",
                     ))
                 }
                 repeat(70) { index ->
                     db.execSQL("INSERT INTO dictionary VALUES (?, ?, ?, ?)", arrayOf(
-                        "ending${index.toString().padStart(3, '0')}", "/ˈlaɪtɪŋ/", "ŋɪtaɪlˈ", "ɪ aɪ",
+                        "ending${index.toString().padStart(3, '0')}", "/ˈlaɪtɪŋ/", "/ ŋ ɪ t aɪ ˈl /", "ɪ aɪ",
                     ))
                 }
                 db.setTransactionSuccessful()
@@ -153,15 +179,15 @@ class DictionarySearchInstrumentedTest {
         val longReversed = "tfa${"b".repeat(10)}aˈ"
         database(File(version, "wiktionary.db"),
             (0..205).map { Row("decoy$it", longIpa, longReversed, "a a") } + listOf(
-                Row("Kraft", "/kʁaft/", "tfaʁk", "a"),
-                Row("Saft", "/zaft/", "tfaz", "a"),
-                Row("Schaft", "[ʃaft]", "tfaʃ", "a"),
-                Row("pafft", "[paft]", "tfap", "a"),
+                Row("Kraft", "/kʁaft/", "/ t f a ʁ k /", "a"),
+                Row("saft", "/zaft/", "/ t f a z /", "a"),
+                Row("schaft", "[ʃaft]", "[ t f a ʃ ]", "a"),
+                Row("pafft", "[paft]", "[ t f a p ]", "a"),
             ))
         val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
 
         val rhymes = runBlocking { search.search("Kraft", "de", DictionarySearchMode.RHYME) }
-        assertEquals(setOf("Saft", "Schaft", "pafft"), rhymes.matches.map { it.word }.toSet())
+        assertEquals(setOf("saft", "schaft", "pafft"), rhymes.matches.map { it.word }.toSet())
     }
 
     @Test
@@ -169,24 +195,24 @@ class DictionarySearchInstrumentedTest {
         val version = File(installer.appContext.filesDir, "dictionaries/de/${installer.release.tag}")
         version.mkdirs()
         database(File(version, "wiktionary.db"), listOf(
-            Row("und", "/ʊnt/", "tnʊ", "ʊ"),
-            Row("Hund", "/hʊnt/", "tnʊh", "ʊ"),
-            Row("Windhund", "/vɪnthʊnt/", "tnʊhtnɪv", "ʊ ɪ"),
-            Row("Knall", "/knal/", "lank", "a"),
-            Row("Urknall", "/uːɐ̯knal/", "lankɐ̯uː", "a ɐ̯ uː"),
-            Row("Ah", "/a/", "a", "a"),
-            Row("Bah", "/ba/", "ab", "a"),
+            Row("und", "/ʊnt/", "/ t n ʊ /", "ʊ"),
+            Row("hund", "/hʊnt/", "/ t n ʊ h /", "ʊ"),
+            Row("windhund", "/vɪnthʊnt/", "/ t n ʊ h t n ɪ v /", "ʊ ɪ"),
+            Row("Knall", "/knal/", "/ l a n k /", "a"),
+            Row("urknall", "/uːɐ̯knal/", "/ l a n k uːɐ̯ /", "a ɐ̯ uː"),
+            Row("Ah", "/a/", "/ a /", "a"),
+            Row("bah", "/ba/", "/ a b /", "a"),
         ))
         val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
 
         val und = runBlocking { search.search("und", "de", DictionarySearchMode.WORD_SUFFIX) }
-        assertEquals(setOf("Hund", "Windhund"), und.matches.map { it.word }.toSet())
-        val hund = runBlocking { search.search("Hund", "de", DictionarySearchMode.WORD_SUFFIX) }
-        assertEquals(listOf("Windhund"), hund.matches.map { it.word })
+        assertEquals(setOf("hund", "windhund"), und.matches.map { it.word }.toSet())
+        val hund = runBlocking { search.search("hund", "de", DictionarySearchMode.WORD_SUFFIX) }
+        assertEquals(listOf("windhund"), hund.matches.map { it.word })
         val knall = runBlocking { search.search("Knall", "de", DictionarySearchMode.WORD_SUFFIX) }
-        assertEquals(listOf("Urknall"), knall.matches.map { it.word })
+        assertEquals(listOf("urknall"), knall.matches.map { it.word })
         val ah = runBlocking { search.search("Ah", "de", DictionarySearchMode.WORD_SUFFIX) }
-        assertTrue(ah.matches.any { it.word == "Bah" })
+        assertTrue(ah.matches.any { it.word == "bah" })
     }
 
     @Test
@@ -199,11 +225,11 @@ class DictionarySearchInstrumentedTest {
             germanRow("partial", "/iou/"),
             germanRow("two", "/ou/"),
             germanRow("one", "/u/"),
-            germanRow("oneExact", "/bu/"),
+            germanRow("oneexact", "/bu/"),
             germanRow("wrongBoundary", "/oːu/"),
             germanRow("absent", "/ɑeiou/"),
             germanRow("short", "/æɒ/"),
-            germanRow("shortExact", "/bæɒ/"),
+            germanRow("shortexact", "/bæɒ/"),
             germanRow("extended", "/uæɒ/"),
         ))
         database(File(version, "espeak.db"), listOf(germanRow("exact", "/baeiosu/")))
@@ -217,9 +243,9 @@ class DictionarySearchInstrumentedTest {
         val fallback = runBlocking { search.search("absent", "de", DictionarySearchMode.ASSONANCE) }
         assertEquals(listOf("four", "source", "exact", "partial", "two"), fallback.matches.map { it.word })
         val short = runBlocking { search.search("short", "de", DictionarySearchMode.ASSONANCE) }
-        assertEquals(listOf("shortExact"), short.matches.map { it.word })
+        assertEquals(listOf("shortexact"), short.matches.map { it.word })
         val single = runBlocking { search.search("one", "de", DictionarySearchMode.ASSONANCE) }
-        assertEquals(listOf("oneExact"), single.matches.map { it.word })
+        assertEquals(listOf("oneexact"), single.matches.map { it.word })
     }
 
     @Test
@@ -271,11 +297,11 @@ class DictionarySearchInstrumentedTest {
         val version = File(installer.appContext.filesDir, "dictionaries/de/${installer.release.tag}")
         version.mkdirs()
         val rows = buildList {
-            add(Row("source", "/ae/", "ea", "e a"))
+            add(Row("source", "/ae/", "/ e a /", "e a"))
             repeat(65) { index ->
                 val base = "stem${index.toString().padStart(3, '0')}"
-                add(Row(base, "/bae/", "eab", "e a"))
-                add(Row("${base}e", "/baen/", "neab", "e a"))
+                add(Row(base, "/bae/", "/ e a b /", "e a"))
+                add(Row("${base}e", "/baen/", "/ n e a b /", "e a"))
             }
         }
         database(File(version, "wiktionary.db"), rows)
@@ -392,11 +418,11 @@ class DictionarySearchInstrumentedTest {
         assertFalse(jointRhymes.matches.any { it.word == "outpoint" })
 
         val escaped = runBlocking { search.search("a%", "en", DictionarySearchMode.WORD_PREFIX) }
-        assertEquals(listOf("a%mazing"), escaped.matches.map { it.word })
+        assertTrue(escaped.matches.isEmpty())
         val underscore = runBlocking { search.search("a_", "en", DictionarySearchMode.WORD_PREFIX) }
-        assertEquals(listOf("a_mazing"), underscore.matches.map { it.word })
+        assertTrue(underscore.matches.isEmpty())
         val escapeCharacter = runBlocking { search.search("a!", "en", DictionarySearchMode.WORD_PREFIX) }
-        assertEquals(listOf("a!mazing"), escapeCharacter.matches.map { it.word })
+        assertTrue(escapeCharacter.matches.isEmpty())
 
         val realFallback = DictionaryPronunciations(
             installer,
@@ -429,30 +455,30 @@ class DictionarySearchInstrumentedTest {
         val version = File(context.filesDir, "dictionaries/en/${installer.release.tag}")
         version.mkdirs()
         database(File(version, "wiktionary.db"), listOf(
-            Row("cat", "/ˈkæt/", "tækˈ", "æ"),
-            Row("cat", "/ˈkɑt/", "tɑkˈ", "ɑ"),
-            Row("kat", "/ˈkæt/", "tækˈ", "æ"),
-            Row("bat", "/ˈbæt/", "tæbˈ", "æ"),
-            Row("flat", "/ˈflæt/", "tælfˈ", "æ"),
-            Row("cot", "/ˈkɑt/", "tɑkˈ", "ɑ"),
-            Row("cut", "/ˈkʌt/", "tʌkˈ", "ʌ"),
-            Row("writing", "/ˈɹaɪtɪŋ/", "ŋɪtaɪɹˈ", "ɪ aɪ"),
-            Row("lighting", "/ˈlaɪtɪŋ/", "ŋɪtaɪlˈ", "ɪ aɪ"),
-            Row("sing", "/ˈsɪŋ/", "ŋɪsˈ", "ɪ"),
-            Row("baiting", "/ˈbeɪtɪŋ/", "ŋɪteɪbˈ", "ɪ eɪ"),
-            Row("suffixlong", "/ˈkatɪŋab/", "baŋɪtakˈ", "a ɪ a"),
-            Row("stressshift", "/katɪˈŋab/", "baŋˈɪtak", "a ɪ a"),
-            Row("joint", "/ˈdʒɔɪnt/", "tnɔɪdʒˈ", "ɔɪ"),
-            Row("point", "/ˈpɔɪnt/", "tnɔɪpˈ", "ɔɪ"),
-            Row("checkpoint", "/ˈtʃɛkpɔɪnt/", "tnɔɪpkɛtʃˈ", "ɔɪ ɛ"),
-            Row("outpoint", "/aʊtˈpɔɪnt/", "tnɔɪpˈtaʊ", "ɔɪ aʊ"),
-            Row("a%mazing", "/əˈmeɪzɪŋ/", "ŋɪzeɪmˈə", "ɪ eɪ ə"),
-            Row("a_mazing", "/əˈmeɪzɪŋ/", "ŋɪzeɪmˈə", "ɪ eɪ ə"),
-            Row("a!mazing", "/əˈmeɪzɪŋ/", "ŋɪzeɪmˈə", "ɪ eɪ ə"),
+            Row("cat", "/ˈkæt/", "/ t æ ˈk /", "æ"),
+            Row("cat", "/ˈkɑt/", "/ t ɑ ˈk /", "ɑ"),
+            Row("kat", "/ˈkæt/", "/ t æ ˈk /", "æ"),
+            Row("bat", "/ˈbæt/", "/ t æ ˈb /", "æ"),
+            Row("flat", "/ˈflæt/", "/ t æ l ˈf /", "æ"),
+            Row("cot", "/ˈkɑt/", "/ t ɑ ˈk /", "ɑ"),
+            Row("cut", "/ˈkʌt/", "/ t ʌ ˈk /", "ʌ"),
+            Row("writing", "/ˈɹaɪtɪŋ/", "/ ŋ ɪ t aɪ ˈɹ /", "ɪ aɪ"),
+            Row("lighting", "/ˈlaɪtɪŋ/", "/ ŋ ɪ t aɪ ˈl /", "ɪ aɪ"),
+            Row("sing", "/ˈsɪŋ/", "/ ŋ ɪ ˈs /", "ɪ"),
+            Row("baiting", "/ˈbeɪtɪŋ/", "/ ŋ ɪ t eɪ ˈb /", "ɪ eɪ"),
+            Row("suffixlong", "/ˈkatɪŋab/", "/ b a ŋ ɪ t a ˈk /", "a ɪ a"),
+            Row("stressshift", "/katɪˈŋab/", "/ b a ˈŋ ɪ t a k /", "a ɪ a"),
+            Row("joint", "/ˈdʒɔɪnt/", "/ t n ɔɪ ˈdʒ /", "ɔɪ"),
+            Row("point", "/ˈpɔɪnt/", "/ t n ɔɪ ˈp /", "ɔɪ"),
+            Row("checkpoint", "/ˈtʃɛkpɔɪnt/", "/ t n ɔɪ p k ɛ ˈtʃ /", "ɔɪ ɛ"),
+            Row("outpoint", "/aʊtˈpɔɪnt/", "/ t n ɔɪ ˈp t aʊ /", "ɔɪ aʊ"),
+            Row("a%mazing", "/əˈmeɪzɪŋ/", "/ ŋ ɪ z eɪ ˈm ə /", "ɪ eɪ ə"),
+            Row("a_mazing", "/əˈmeɪzɪŋ/", "/ ŋ ɪ z eɪ ˈm ə /", "ɪ eɪ ə"),
+            Row("a!mazing", "/əˈmeɪzɪŋ/", "/ ŋ ɪ z eɪ ˈm ə /", "ɪ eɪ ə"),
         ))
         database(File(version, "espeak.db"), listOf(
-            Row("bat", "/ˈbæt/", "tæbˈ", "æ"),
-            Row("mat", "/ˈmæt/", "tæmˈ", "æ"),
+            Row("bat", "/ˈbæt/", "/ t æ ˈb /", "æ"),
+            Row("mat", "/ˈmæt/", "/ t æ ˈm /", "æ"),
         ))
         block(installer)
     }
@@ -466,6 +492,7 @@ class DictionarySearchInstrumentedTest {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             db.beginTransaction()
             try {
+                db.version = 3
                 db.execSQL("CREATE TABLE dictionary (word TEXT NOT NULL, ipa TEXT NOT NULL, " +
                     "ipa_reversed TEXT NOT NULL, assonance_reversed TEXT NOT NULL, " +
                     "PRIMARY KEY (word, ipa)) WITHOUT ROWID")
@@ -473,7 +500,7 @@ class DictionarySearchInstrumentedTest {
                 db.execSQL("CREATE INDEX idx_assonance_reversed ON dictionary(assonance_reversed)")
                 rows.forEach { row ->
                     db.execSQL("INSERT INTO dictionary VALUES (?, ?, ?, ?)",
-                        arrayOf(row.word, row.ipa, row.reversed, row.assonance))
+                        arrayOf(row.word.lowercase(), row.ipa, row.reversed, row.assonance))
                 }
                 db.setTransactionSuccessful()
             } finally {

@@ -39,7 +39,7 @@ class GermanDecompounderTest {
     @Test fun suffixHomographWithIndependentStressRemainsACompound() {
         val words = lexicon + setOf("gewehr", "gewehrschaft")
         val pronunciations = mapOf("gewehrschaft" to listOf("/ɡəˈveːɐ̯ˌʃaft/"), "schaft" to listOf("/ʃaft/"))
-        val splitter = GermanDecompounder(pronunciations = { pronunciations[it].orEmpty() }) { it in words }
+        val splitter = GermanDecompounder(pronunciations = { pronunciations[it].orEmpty().mapNotNull { ipa -> IpaSearchKeys.fromIpa(ipa, "de") } }) { it in words }
         assertEquals(listOf("Gewehr", "schaft"), splitter.decompound("Gewehrschaft").map { it.surface })
     }
 

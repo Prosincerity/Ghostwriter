@@ -1,6 +1,7 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
 import android.content.Context
+import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
 import android.content.ContextWrapper
 import android.database.sqlite.SQLiteDatabase
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,10 +32,11 @@ internal fun <T> withDictionaryTestContext(block: (Context) -> T): T {
     }
 }
 
-internal fun dictionaryArchive(context: Context, entries: List<Pair<String, String>>): ByteArray {
+internal fun dictionaryArchive(context: Context, entries: List<Pair<String, String>>, version: Int = 3): ByteArray {
     val file = File.createTempFile("dictionary-fixture-", ".db", context.cacheDir)
     try {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { database ->
+            database.version = version
             database.beginTransaction()
             try {
                 database.execSQL(
@@ -42,8 +44,11 @@ internal fun dictionaryArchive(context: Context, entries: List<Pair<String, Stri
                         "ipa_reversed TEXT NOT NULL, assonance_reversed TEXT NOT NULL, " +
                         "PRIMARY KEY (word, ipa)) WITHOUT ROWID",
                 )
+                database.execSQL("CREATE INDEX idx_ipa_reversed ON dictionary(ipa_reversed)")
+                database.execSQL("CREATE INDEX idx_assonance_reversed ON dictionary(assonance_reversed)")
                 entries.forEach { (word, ipa) ->
-                    database.execSQL("INSERT INTO dictionary VALUES (?, ?, '', '')", arrayOf(word, ipa))
+                    val keys = IpaSearchKeys.fromIpa(ipa, "en")!!
+                    database.execSQL("INSERT INTO dictionary VALUES (?, ?, ?, ?)", arrayOf(word, ipa, keys.reversed, keys.assonance))
                 }
                 database.setTransactionSuccessful()
             } finally {

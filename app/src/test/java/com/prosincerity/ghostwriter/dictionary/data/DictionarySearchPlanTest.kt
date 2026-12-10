@@ -9,8 +9,8 @@ class DictionarySearchPlanTest {
     fun shortMonosyllablesKeepShortStagesInEveryOrdinaryPhoneticMode() {
         for (language in listOf("en", "de", "tr")) {
             for ((mode, expected) in listOf(
-                DictionarySearchMode.RHYME to "ta",
-                DictionarySearchMode.WORD_SUFFIX to "tak",
+                DictionarySearchMode.RHYME to "t a",
+                DictionarySearchMode.WORD_SUFFIX to "t a k",
                 DictionarySearchMode.ASSONANCE to "a",
             )) {
                 val plan = DictionarySearchPlan.fromIpa(listOf("/ˈkat/"), language, mode)
@@ -35,7 +35,7 @@ class DictionarySearchPlanTest {
                 val plan = DictionarySearchPlan.fromIpa(listOf(ipa), language, DictionarySearchMode.RHYME)
                 assertTrue("$language $ipa", plan.prefixes.isEmpty())
             }
-            assertEquals(listOf("ata"), DictionarySearchPlan.fromIpa(
+            assertEquals(listOf("a t a"), DictionarySearchPlan.fromIpa(
                 listOf("/ˈkata/"), language, DictionarySearchMode.RHYME,
             ).prefixes.map { it.value })
         }
@@ -45,8 +45,8 @@ class DictionarySearchPlanTest {
     fun multiVowelSuffixStagesKeepAtLeastTwoVowels() {
         val plan = plan(DictionarySearchMode.WORD_SUFFIX, "/ˈkatɪŋab/")
 
-        assertEquals(listOf("baŋɪt", "baŋɪ"), plan.prefixes.map { it.value })
-        assertEquals(listOf("ŋɪtaɪ"), DictionarySearchPlan.fromIpa(
+        assertEquals(listOf("b a ŋ ɪ t", "b a ŋ ɪ"), plan.prefixes.map { it.value })
+        assertEquals(listOf("ŋ ɪ t aɪ"), DictionarySearchPlan.fromIpa(
             listOf("/ˈɹaɪtɪŋ/"), "en", DictionarySearchMode.WORD_SUFFIX,
         ).prefixes.map { it.value })
     }
@@ -55,7 +55,7 @@ class DictionarySearchPlanTest {
     fun rhymesPreferLongerRimesThenLongerEncodedKeys() {
         val plan = plan(DictionarySearchMode.RHYME, "/ˈkat/", "/ˈkaːt/", "/ˈkata/", "/ˈbat/")
 
-        assertEquals(listOf("ata", "taː", "ta"), plan.prefixes.map { it.value })
+        assertEquals(listOf("a t a", "t aː", "t a"), plan.prefixes.map { it.value })
         assertEquals(listOf("a", "t", "a"), plan.prefixes.first().tokens)
         assertTrue(plan.assonanceFallbacks.isEmpty())
     }
@@ -64,7 +64,7 @@ class DictionarySearchPlanTest {
     fun suffixesMergePronunciationsIntoLongestFirstDistinctStages() {
         val plan = plan(DictionarySearchMode.WORD_SUFFIX, "/ˈkatɪŋab/", "/katɪˈŋab/", "/ab/")
 
-        assertEquals(listOf("baŋɪt", "baŋɪ", "ba"), plan.prefixes.map { it.value })
+        assertEquals(listOf("b a ŋ ɪ t", "b a ŋ ɪ", "b a"), plan.prefixes.map { it.value })
         assertEquals(listOf("t", "ɪ", "ŋ", "a", "b"), plan.prefixes.first().tokens)
         assertTrue(plan.assonanceFallbacks.isEmpty())
     }

@@ -1,6 +1,7 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
 import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
+import com.prosincerity.ghostwriter.dictionary.domain.IpaKeyCodec
 
 /** Ordered phonetic search stages, independent of database access and pagination. */
 internal data class DictionarySearchPlan(
@@ -11,16 +12,19 @@ internal data class DictionarySearchPlan(
 
     companion object {
         fun fromIpa(ipa: List<String>, language: String, mode: DictionarySearchMode): DictionarySearchPlan {
-            val keys = ipa.mapNotNull { IpaSearchKeys.fromIpa(it, language) }
+            return fromKeys(ipa.mapNotNull { IpaSearchKeys.fromIpa(it, language) }, language, mode)
+        }
+
+        fun fromKeys(keys: List<IpaSearchKeys.Keys>, language: String, mode: DictionarySearchMode): DictionarySearchPlan {
             val prefixes = when (mode) {
                 DictionarySearchMode.RHYME -> keys.mapNotNull { key ->
                     val rime = IpaSearchKeys.rimeTokens(key, language) ?: return@mapNotNull null
                     if (!IpaSearchKeys.matchMinimum(key, language).accepts(rime, language)) return@mapNotNull null
-                    Prefix(rime.asReversed().joinToString(""), rime.size, rime)
+                    Prefix(IpaKeyCodec.serialize(rime), rime.size, rime)
                 }
                 DictionarySearchMode.WORD_SUFFIX -> keys.flatMap { key ->
                     IpaSearchKeys.phonemeSuffixes(key, language).map { suffix ->
-                        Prefix(suffix.asReversed().joinToString(""), suffix.size, suffix)
+                        Prefix(IpaKeyCodec.serialize(suffix), suffix.size, suffix)
                     }
                 }
                 DictionarySearchMode.ASSONANCE -> keys.filter { it.assonance.isNotEmpty() }

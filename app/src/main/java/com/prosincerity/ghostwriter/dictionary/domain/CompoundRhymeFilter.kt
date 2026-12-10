@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** Removes a compound from rhyme results when its standalone ending is also in the search. */
 internal object CompoundRhymeFilter {
-    data class Entry(val word: String, val ipa: String)
+    data class Entry(val word: String, val ipa: String, val keys: IpaSearchKeys.Keys? = null)
 
     fun excludedWords(
         results: List<Entry>, query: List<Entry>, language: String,
@@ -13,7 +13,7 @@ internal object CompoundRhymeFilter {
         if (language == "de") return germanExclusions(results, query, decompound)
         val locale = Locale.forLanguageTag(language)
         fun pronounced(entry: Entry): Pronounced? {
-            val keys = IpaSearchKeys.fromIpa(entry.ipa, language) ?: return null
+            val keys = entry.keys ?: IpaSearchKeys.fromIpa(entry.ipa, language) ?: return null
             return Pronounced(entry, entry.word.lowercase(locale), IpaSearchKeys.phonemeTokens(keys),
                 IpaSearchKeys.rimeTokens(keys, language)?.let(IpaSearchKeys::phonemeTokens))
         }
@@ -41,7 +41,7 @@ internal object CompoundRhymeFilter {
         val vocabulary = (results + query).map { GermanDecompounder.key(it.word) }.toSet()
         val split = decompound ?: GermanDecompounder { it in vocabulary }::decompound
         fun ending(entry: Entry): Pair<String, List<String>>? {
-            val keys = IpaSearchKeys.fromIpa(entry.ipa, "de") ?: return null
+            val keys = entry.keys ?: IpaSearchKeys.fromIpa(entry.ipa, "de") ?: return null
             val lastStress = keys.tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
             val tail = if (lastStress >= 0) keys.copy(tokens = keys.tokens.drop(lastStress)) else keys
             val rime = IpaSearchKeys.rimeTokens(tail, "de") ?: return null

@@ -3,7 +3,7 @@ package com.prosincerity.ghostwriter.dictionary.domain
 import java.text.Normalizer
 
 /**
- * Adapted from Ghostwriter-Dict's clean_rhyme_wordlist.py product cleanup v11.
+ * Adapted from Ghostwriter-Dict's clean_rhyme_words.py.
  * Copyright (c) 2026 Ghostwriter Dictionary contributors; MIT license.
  * See assets/licenses/Ghostwriter-Dict-MIT.txt.
  */
@@ -32,39 +32,16 @@ internal object DictionaryHeadword {
         }
     }, Normalizer.Form.NFC)
 
-    fun eligible(word: String): Boolean {
-        if (word.isEmpty() || word.length == 1 && word[0] in LETTERS) return false
-        for (position in word.indices) {
-            val character = word[position]
-            val before = word.getOrNull(position - 1)
-            val after = word.getOrNull(position + 1)
-            when {
-                character in LETTERS || character in DIGITS -> Unit
-                character in ".-&/" -> {
-                    if (!isLetter(before) || !isLetter(after)) return false
-                }
-                character == '\'' -> {
-                    if (before == '\'' || after == '\'' ||
-                        !isAlphanumeric(before) && !isAlphanumeric(after)
-                    ) return false
-                }
-                character == '%' -> {
-                    if (position != word.lastIndex || before == null || before !in DIGITS) return false
-                }
-                character == '+' -> {
-                    // A plus is valid only in a trailing run after a letter. Validate
-                    // that run once; the preceding characters have already been checked.
-                    return isLetter(before) && (position until word.length).all { word[it] == '+' }
-                }
-                else -> return false
-            }
-        }
-        return true
+    fun eligible(word: String): Boolean =
+        word.isNotEmpty() && !(word.length == 1 && word[0] in LETTERS) &&
+            word.all { it in LETTERS || it in DIGITS }
+
+    fun lookupSpelling(input: String, language: String): String {
+        val word = normalize(input)
+        val cased = if (language == "tr") word.replace('I', 'ı').replace('İ', 'i') else word
+        return Normalizer.normalize(cased.lowercase(), Normalizer.Form.NFC)
     }
 
-    fun normalizedEligible(input: String): String? = normalize(input).takeIf(::eligible)
-
-    private fun isLetter(character: Char?): Boolean = character != null && character in LETTERS
-    private fun isAlphanumeric(character: Char?): Boolean =
-        character != null && (character in LETTERS || character in DIGITS)
+    fun normalizedEligible(input: String, language: String): String? =
+        lookupSpelling(input, language).takeIf { eligible(normalize(input)) && eligible(it) }
 }

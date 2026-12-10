@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** Dictionary-backed longest-head analysis. Surface parts always reconstruct the input. */
 internal class GermanDecompounder(
-    private val pronunciations: (String) -> List<String> = { emptyList() },
+    private val pronunciations: (String) -> List<IpaSearchKeys.Keys> = { emptyList() },
     private val contains: (String) -> Boolean,
 ) {
     data class Part(val surface: String, val lemma: String, val linking: String = "")
@@ -60,11 +60,10 @@ internal class GermanDecompounder(
             val stem = word.removeSuffix(suffix)
             if (stem.length < 3 || stemForms(stem).none(::known)) continue
             // Schaft is also a noun: an independently stressed head licenses Gewehr|schaft.
-            val headRimes = pronunciations(suffix).mapNotNull { ipa ->
-                IpaSearchKeys.fromIpa(ipa, "de")?.let { IpaSearchKeys.rimeTokens(it, "de") }
+            val headRimes = pronunciations(suffix).mapNotNull { keys ->
+                IpaSearchKeys.rimeTokens(keys, "de")
             }.map(IpaSearchKeys::phonemeTokens)
-            val independentHead = pronunciations(word).any { ipa ->
-                val keys = IpaSearchKeys.fromIpa(ipa, "de") ?: return@any false
+            val independentHead = pronunciations(word).any { keys ->
                 val stress = keys.tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
                 if (stress < 0) return@any false
                 IpaSearchKeys.rimeTokens(keys.copy(tokens = keys.tokens.drop(stress)), "de")

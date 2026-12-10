@@ -22,7 +22,7 @@ def dex_fixture(descriptor=release.JNI_CLASS, names=("nativeInitialize", "native
         data.extend(bytes([len(value)]) + value.encode() + b"\x00")
     for index in range(4): struct.pack_into("<I", data, type_ids + index * 4, index)
     params_one = len(data); data.extend(struct.pack("<IH", 1, 1))
-    params_two = len(data); data.extend(struct.pack("<IHH", 2, 1, 3))
+    params_two = len(data); data.extend(struct.pack("<IHHH", 3, 1, 3, 2))
     struct.pack_into("<III", data, proto_ids, 0, 2, params_one)
     struct.pack_into("<III", data, proto_ids + 12, 0, 1, params_two)
     struct.pack_into("<HHIHHI", data, method_ids, 0, 0, 4, 0, 1, 5)

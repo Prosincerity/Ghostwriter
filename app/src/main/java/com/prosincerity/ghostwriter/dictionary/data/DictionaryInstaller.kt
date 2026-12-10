@@ -207,12 +207,11 @@ internal class DictionaryInstaller(
             try {
                 unpackDictionaryArchive(source, asset, staging, onProgress)
                 coroutineContext.ensureActive()
-                check(isUsableDatabase(staging)) { "Downloaded dictionary is invalid" }
+                openValidated(staging).close()
                 coroutineContext.ensureActive()
                 val installed = File(versionDir, dictionarySource.fileName)
                 if (installed.isFile) {
                     if (isUsableDatabase(installed)) return@withLock installed
-                    check(installed.delete()) { "Cannot replace invalid dictionary" }
                 }
                 check(staging.renameTo(installed)) { "Cannot activate downloaded dictionary" }
                 onProgress(DictionaryDownloadProgress(asset.sizeBytes, asset.sizeBytes))
@@ -224,21 +223,36 @@ internal class DictionaryInstaller(
     }
 
     fun openReadOnly(language: String, source: DictionarySource): SQLiteDatabase? =
-        availableDatabase(language, source)?.let {
-            SQLiteDatabase.openDatabase(it.path, null, SQLiteDatabase.OPEN_READONLY)
+        availableDatabase(language, source)?.let(::openValidated)
+
+    private fun openValidated(file: File): SQLiteDatabase {
+        // The framework's default corruption handler deletes even read-only files.
+        // Removal and staged replacement belong to the installer.
+        val database = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY) {
+            android.util.Log.w("DictionaryInstaller", "Corrupt dictionary: ${it.path}")
         }
+        try {
+            val version = database.version // PRAGMA user_version, independent of app storage.
+            if (version != 3) throw SQLiteException(
+                "Dictionary format $version is incompatible. Download a format 3 dictionary.",
+            )
+            database.rawQuery(
+                "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary LIMIT 1", null,
+            ).use { it.moveToFirst() }
+            return database
+        } catch (failure: Throwable) {
+            database.close()
+            throw failure
+        }
+    }
 
     private fun isUsableDatabase(file: File): Boolean {
         if (!file.isFile) return false
         return try {
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { database ->
-                database.rawQuery(
-                    "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary LIMIT 1",
-                    null,
-                ).use { cursor -> cursor.moveToFirst() }
-            }
+            openValidated(file).close()
             true
-        } catch (_: SQLiteException) {
+        } catch (failure: SQLiteException) {
+            android.util.Log.w("DictionaryInstaller", "Cannot use ${file.name}: ${failure.message}")
             false
         }
     }

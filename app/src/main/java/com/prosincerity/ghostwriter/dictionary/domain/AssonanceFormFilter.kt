@@ -4,7 +4,7 @@ import java.util.Locale
 
 /** Keeps one returned form per compatible spelling-prefix family. */
 internal object AssonanceFormFilter {
-    data class Entry(val word: String, val ipa: String)
+    data class Entry(val word: String, val ipa: String, val keys: IpaSearchKeys.Keys? = null)
 
     fun excludedWords(
         results: List<Entry>,
@@ -14,7 +14,7 @@ internal object AssonanceFormFilter {
         if (language != "de" && language != "en") return emptySet()
         val locale = Locale.forLanguageTag(language)
         val pronounced = results.mapIndexedNotNull { index, entry ->
-            val keys = IpaSearchKeys.fromIpa(entry.ipa, language) ?: return@mapIndexedNotNull null
+            val keys = entry.keys ?: IpaSearchKeys.fromIpa(entry.ipa, language) ?: return@mapIndexedNotNull null
             val spelling = entry.word.lowercase(locale)
             Pronounced(entry, spelling, keys.assonance, IpaSearchKeys.phonemeTokens(keys), index)
         }

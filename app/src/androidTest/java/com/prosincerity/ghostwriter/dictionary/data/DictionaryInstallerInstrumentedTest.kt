@@ -22,6 +22,28 @@ import java.util.zip.GZIPOutputStream
 @RunWith(AndroidJUnit4::class)
 class DictionaryInstallerInstrumentedTest {
     @Test
+    fun rejectsIncompatibleDownloadsAndReplacesLegacyFilesAtTheSamePath() = withDictionaryTestContext { context ->
+        val source = DictionarySource.WIKTIONARY
+        val valid = dictionaryArchive(context, listOf("word" to "/wɜːd/"))
+        val good = dictionaryTestInstaller(context, valid) { ByteArrayInputStream(valid) }
+        val active = runBlocking { good.install("en", source) }
+        val older = File(active.parentFile!!.parentFile, "fallback").apply { mkdirs() }
+        val backup = active.copyTo(File(older, active.name))
+        for (version in listOf(0, 2, 4)) {
+            val archive = dictionaryArchive(context, listOf("word" to "/wɜːd/"), version)
+            val bad = dictionaryTestInstaller(context, archive) { ByteArrayInputStream(archive) }
+            android.database.sqlite.SQLiteDatabase.openDatabase(active.path, null, 0).use { it.version = version }
+            assertNull(bad.installedDatabase("en", source))
+            assertEquals(backup, bad.availableDatabase("en", source))
+            val failure = runCatching { runBlocking { bad.install("en", source) } }.exceptionOrNull()
+            assertTrue(failure?.message.orEmpty().contains("format $version"))
+            assertEquals(backup, bad.availableDatabase("en", source))
+            assertEquals(active, runBlocking { good.install("en", source) })
+            good.openReadOnly("en", source)!!.use { assertTrue(it.isReadOnly); assertEquals(3, it.version) }
+        }
+    }
+
+    @Test
     fun removalDeletesAllVersionsOfOneSourceAndKeepsOtherDictionaries() = withDictionaryTestContext { context ->
         val bytes = dictionaryArchive(context, listOf("word" to "/wɜːd/"))
         var downloadsAllowed = true
@@ -110,7 +132,7 @@ class DictionaryInstallerInstrumentedTest {
 
         val failure = runCatching { runBlocking { installer.install("en", DictionarySource.WIKTIONARY) } }.exceptionOrNull()
 
-        assertEquals("Downloaded dictionary is invalid", failure?.message)
+        assertTrue(failure is android.database.sqlite.SQLiteException)
         assertTrue(installer.availableLanguages().isEmpty())
     }
 
@@ -131,34 +153,34 @@ class DictionaryInstallerInstrumentedTest {
         })
 
         assertTrue(installer.availableLanguages().isEmpty())
-        val generated = PronunciationResult(listOf("ˈfallback"), PronunciationSource.ESPEAK_GENERATED)
-        assertEquals(generated, runBlocking { withFallback.lookup("absent", "en") })
+        val generated = listOf("ˈfallback")
+        assertEquals(generated, runBlocking { withFallback.lookup("absent", "en") }?.ipa)
         assertEquals(1, generatedCalls)
         runBlocking { installer.install("en", DictionarySource.ESPEAK) }
         assertEquals(listOf("en"), installer.availableLanguages())
         assertNull(installer.installedDatabase("en", DictionarySource.WIKTIONARY))
         assertTrue(installer.installedDatabase("en", DictionarySource.ESPEAK) != null)
         assertEquals(
-            PronunciationResult(listOf("/hamɚ/"), PronunciationSource.ESPEAK_DATABASE),
-            lookup(installer, "hammer", "en"),
+            listOf("/hamɚ/"),
+            lookup(installer, "hammer", "en")?.ipa,
         )
         runBlocking { installer.install("en", DictionarySource.WIKTIONARY) }
         assertEquals(
-            PronunciationResult(listOf("/ˈhæmə/", "/ˈhæmɚ/"), PronunciationSource.WIKTIONARY),
-            lookup(installer, "hammer", "en"),
+            listOf("/ˈhæmə/", "/ˈhæmɚ/", "/hamɚ/"),
+            lookup(installer, "hammer", "en")?.ipa,
         )
         assertEquals(
-            PronunciationResult(listOf("/fɔlbæk/"), PronunciationSource.ESPEAK_DATABASE),
-            lookup(installer, "fallback", "en"),
+            listOf("/fɔlbæk/"),
+            lookup(installer, "fallback", "en")?.ipa,
         )
         assertEquals(PronunciationSource.WIKTIONARY, runBlocking { withFallback.lookup("hammer", "en") }?.source)
         assertEquals(PronunciationSource.ESPEAK_DATABASE, runBlocking { withFallback.lookup("fallback", "en") }?.source)
-        assertEquals(PronunciationSource.WIKTIONARY, runBlocking { withFallback.lookup("d’accord", "en") }?.source)
+        assertNull(runBlocking { withFallback.lookup("d’accord", "en") })
         assertEquals(1, generatedCalls)
         assertNull(runBlocking { withFallback.lookup("two words", "en") })
         assertNull(runBlocking { withFallback.lookup("x", "en") })
         assertEquals(1, generatedCalls)
-        assertEquals(generated, runBlocking { withFallback.lookup("absent", "en") })
+        assertEquals(generated, runBlocking { withFallback.lookup("absent", "en") }?.ipa)
         assertEquals(2, generatedCalls)
         assertNull(lookup(installer, "absent", "en"))
         downloadsAllowed = false

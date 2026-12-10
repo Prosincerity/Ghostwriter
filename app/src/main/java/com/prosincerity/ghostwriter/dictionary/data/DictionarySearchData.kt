@@ -1,5 +1,7 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
+import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
+
 /** Keeps search ordering and pagination independent of Android's SQLite implementation. */
 internal interface DictionarySearchData {
     val languages: Set<String>
@@ -8,7 +10,7 @@ internal interface DictionarySearchData {
 }
 
 internal fun interface DictionarySearchRows {
-    suspend fun read(sql: String, args: Array<String>, onRow: (String, String) -> Unit): Int
+    suspend fun read(sql: String, args: Array<String>, onRow: (String, String, IpaSearchKeys.Keys) -> Unit): Int
 }
 
 internal class InstalledDictionarySearchData(
@@ -28,7 +30,7 @@ internal class InstalledDictionarySearchData(
             database.execSQL("PRAGMA case_sensitive_like = ON")
             scan(DictionarySearchRows { sql, args, onRow ->
                 database.readDictionaryRows(sql, args) { cursor ->
-                    onRow(cursor.getString(0), cursor.getString(1))
+                    onRow(cursor.getString(0), cursor.getString(1), IpaSearchKeys.stored(cursor.getString(2), cursor.getString(3)))
                 }
             })
         }

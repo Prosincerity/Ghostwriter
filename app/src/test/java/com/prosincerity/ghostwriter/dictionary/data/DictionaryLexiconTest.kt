@@ -1,5 +1,6 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
+import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -16,7 +17,7 @@ class DictionaryLexiconTest {
                 scan(DictionarySearchRows { _, args, onRow ->
                     queries++
                     val found = words.filter { it in args }
-                    found.forEach { onRow(it, "/a/") }
+                    found.forEach { onRow(it, "/a/", IpaSearchKeys.fromIpa("/a/", language)!!) }
                     found.size
                 })
             }
@@ -55,7 +56,7 @@ class DictionaryLexiconTest {
                     reads++
                     val words = if (source == DictionarySource.WIKTIONARY) listOf("Hund", "Hütte") else listOf("Hund")
                     val found = words.filter { it in args }
-                    found.forEach { onRow(it, "/hʊnt/") }
+                    found.forEach { onRow(it, "/hʊnt/", IpaSearchKeys.fromIpa("/hʊnt/", language)!!) }
                     found.size
                 })
             }

@@ -22,7 +22,8 @@ class DictionarySearchTest {
 
         val result = DictionarySearch(data).search("query", "de", DictionarySearchMode.ASSONANCE)
 
-        assertEquals(listOf(DictionaryMatch("erborg", "/ɛɐbɔʁk/", PronunciationSource.WIKTIONARY)), result.matches)
+        assertEquals(listOf(DictionaryMatch("erborg", "/ɛɐbɔʁk/", PronunciationSource.WIKTIONARY,
+            keys = IpaSearchKeys.fromIpa("/ɛɐbɔʁk/", "de"))), result.matches)
         assertFalse(result.hasNext)
     }
 
@@ -116,7 +117,8 @@ class DictionarySearchTest {
 
         val result = DictionarySearch(data).search("query", "de", DictionarySearchMode.ASSONANCE)
 
-        assertEquals(listOf(DictionaryMatch("match", "/baʊ/", PronunciationSource.WIKTIONARY)), result.matches)
+        assertEquals(listOf(DictionaryMatch("match", "/baʊ/", PronunciationSource.WIKTIONARY,
+            keys = IpaSearchKeys.fromIpa("/baʊ/", "de"))), result.matches)
         assertFalse(result.hasNext)
     }
 
@@ -138,8 +140,8 @@ class DictionarySearchTest {
             scan: suspend (DictionarySearchRows) -> Unit,
         ) {
             scan(DictionarySearchRows { sql, args, onRow ->
-                val exact = sql.startsWith("SELECT word, ipa FROM dictionary WHERE assonance_reversed = ? ORDER BY word, ipa")
-                check(exact || sql.startsWith("SELECT word, ipa FROM dictionary WHERE assonance_reversed LIKE ? ESCAPE '!' ORDER BY assonance_reversed, word, ipa"))
+                val exact = "WHERE assonance_reversed = ?" in sql
+                check(exact || "assonance_reversed >= ?" in sql)
                 val bounds = Regex("LIMIT (\\d+) OFFSET (\\d+)$").find(sql)!!.groupValues
                 val ordering = if (exact) compareBy<DictionaryMatch> { it.word }.thenBy { it.ipa }
                     else compareBy<DictionaryMatch> { IpaSearchKeys.fromIpa(it.ipa, language)?.assonance }
@@ -147,11 +149,11 @@ class DictionarySearchTest {
                 val batch = rows[source].orEmpty()
                     .filter {
                         val key = IpaSearchKeys.fromIpa(it.ipa, language)?.assonance
-                        if (exact) key == args.single() else key?.startsWith(args.single().removeSuffix("%")) == true
+                        if (exact) key == args.single() else key == args.first() || key?.startsWith(args[1]) == true
                     }
                     .sortedWith(ordering)
                     .drop(bounds[2].toInt()).take(bounds[1].toInt())
-                batch.forEach { onRow(it.word, it.ipa) }
+                batch.forEach { onRow(it.word, it.ipa, IpaSearchKeys.fromIpa(it.ipa, language)!!) }
                 batch.size
             })
         }

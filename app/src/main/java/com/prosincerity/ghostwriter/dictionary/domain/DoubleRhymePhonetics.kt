@@ -3,15 +3,26 @@ package com.prosincerity.ghostwriter.dictionary.domain
 /** Two independent rimes; vowel agreement admits the loose rhymes used in rap. */
 internal object DoubleRhymePhonetics {
     private val syllabicConsonant = Regex("([nlm])̩")
-    fun keys(ipa: String): IpaSearchKeys.Keys? = IpaSearchKeys.fromIpa(
-        ipa.replace(syllabicConsonant, "ə$1").replace("̯", "").replace('ɑ', 'a'), "de",
-    )
+    fun keys(ipa: String): IpaSearchKeys.Keys? =
+        IpaSearchKeys.fromIpa(ipa, "de")?.let(::normalized)
+
+    /** Treat syllabic consonants as schwa + consonant for German loose rhymes only. */
+    fun normalized(keys: IpaSearchKeys.Keys): IpaSearchKeys.Keys {
+        val tokens = keys.tokens.flatMap { field ->
+            val token = field.replace("̯", "").replace('ɑ', 'a')
+            if (syllabicConsonant.matches(token)) listOf("ə", token.take(1)) else listOf(token)
+        }
+        val vowels = if (keys.tokens.any(syllabicConsonant::matches)) {
+            tokens.asReversed().map { IpaSearchKeys.assonance(it, "de", false) }.filter(String::isNotEmpty).joinToString(" ")
+        } else keys.assonance.replace("̯", "").replace('ɑ', 'a')
+        return keys.copy(tokens = tokens, assonance = vowels)
+    }
 
     /** 0: exact rime, 1: voicing difference, 2: vowel match, null: no match. */
     fun distance(input: List<String>, candidate: String): Int? = Matcher(input).distance(candidate)
 
     /** Compile query pronunciations once and analyse each distinct candidate IPA once per anchor. */
-    class Matcher(input: List<String>, private val parse: (String) -> IpaSearchKeys.Keys? = ::keys) {
+    class Matcher(input: List<String>, stored: List<IpaSearchKeys.Keys> = emptyList(), private val parse: (String) -> IpaSearchKeys.Keys? = ::keys) {
         private data class Profile(
             val vowels: String,
             val rime: List<String>?,
@@ -19,23 +30,28 @@ internal object DoubleRhymePhonetics {
             val minimum: IpaSearchKeys.MatchMinimum,
         )
         private val profiles = mutableMapOf<String, Profile?>()
-        private val queries = input.distinct().mapNotNull(::profile)
+        private val queries = input.distinct().mapNotNull(::profile) + stored.distinct().map(::profile)
         private val vowelKeys = queries.mapTo(mutableSetOf()) { it.vowels }
 
         private fun profile(ipa: String): Profile? {
             if (!profiles.containsKey(ipa)) {
-                profiles[ipa] = parse(ipa)?.let { keys ->
-                    val rime = IpaSearchKeys.rimeTokens(keys, "de")?.let(IpaSearchKeys::phonemeTokens)
-                    Profile(keys.assonance, rime, rime?.map(::devoice), IpaSearchKeys.matchMinimum(keys, "de"))
-                }
+                profiles[ipa] = parse(ipa)?.let(::profile)
             }
             return profiles[ipa]
         }
 
-        fun matchesVowels(candidate: String): Boolean = profile(candidate)?.vowels in vowelKeys
+        private fun profile(keys: IpaSearchKeys.Keys): Profile {
+            val rime = IpaSearchKeys.rimeTokens(keys, "de")
+            return Profile(keys.assonance, rime, rime?.map(::devoice), IpaSearchKeys.matchMinimum(keys, "de"))
+        }
 
-        fun distance(candidate: String): Int? {
-            val other = profile(candidate) ?: return null
+        fun indexKeys() = indexVariants(vowelKeys)
+        fun matchesVowels(candidate: String): Boolean = profile(candidate)?.vowels in vowelKeys
+        fun matchesVowels(candidate: IpaSearchKeys.Keys) = candidate.assonance in vowelKeys
+        fun distance(candidate: String): Int? = profile(candidate)?.let(::distance)
+        fun distance(candidate: IpaSearchKeys.Keys): Int? = distance(profile(candidate))
+
+        private fun distance(other: Profile): Int? {
             if (other.rime == null) return null
             var best: Int? = null
             for (query in queries) {
@@ -50,9 +66,10 @@ internal object DoubleRhymePhonetics {
     }
 
     /** Stored indexes can omit syllabic schwas and mark diphthongs as nonsyllabic. */
-    fun indexKeys(ipa: List<String>): Set<String> = buildSet {
-        for (pronunciation in ipa) {
-            val key = keys(pronunciation)?.assonance ?: continue
+    fun indexKeys(ipa: List<String>) = Matcher(ipa).indexKeys()
+
+    private fun indexVariants(vowels: Set<String>): Set<String> = buildSet {
+        for (key in vowels) {
             var variants = listOf("")
             for (vowel in key.split(' ').filter(String::isNotEmpty)) {
                 val choices = when {

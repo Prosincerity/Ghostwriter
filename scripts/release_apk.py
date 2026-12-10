@@ -9,7 +9,7 @@ import zipfile
 APPLICATION_ID = "com.prosincerity.ghostwriter"
 REQUIRED_ABIS = {"arm64-v8a", "armeabi-v7a", "x86", "x86_64"}
 JNI_CLASS = "Lcom/prosincerity/ghostwriter/dictionary/data/EspeakIpa;"
-JNI_METHODS = {"nativeInitialize([B)Z", "nativePhonemize([BI)[B"}
+JNI_METHODS = {"nativeInitialize([B)Z", "nativePhonemize([BIZ)[B"}
 JNI_SYMBOLS = tuple("Java_com_prosincerity_ghostwriter_dictionary_data_EspeakIpa_" + name
                     for name in ("nativeInitialize", "nativePhonemize"))
 ESPEAK_DATA = ("intonations", "phondata", "phonindex", "phontab", "en_dict", "de_dict", "tr_dict",

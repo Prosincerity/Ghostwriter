@@ -40,7 +40,7 @@ Java_com_prosincerity_ghostwriter_dictionary_data_EspeakIpa_nativeInitialize(
 
 JNIEXPORT jbyteArray JNICALL
 Java_com_prosincerity_ghostwriter_dictionary_data_EspeakIpa_nativePhonemize(
-    JNIEnv *env, jobject self, jbyteArray word_bytes, jint language) {
+    JNIEnv *env, jobject self, jbyteArray word_bytes, jint language, jboolean separated) {
     (void)self;
     const char *voice = language == 0 ? "en" : language == 1 ? "de" :
                         language == 2 ? "tr" : NULL;
@@ -52,7 +52,7 @@ Java_com_prosincerity_ghostwriter_dictionary_data_EspeakIpa_nativePhonemize(
     if (initialized && espeak_SetVoiceByName(voice) == EE_OK) {
         const void *cursor = word;
         const char *ipa = espeak_TextToPhonemes(&cursor, espeakCHARS_UTF8,
-                                                espeakPHONEMES_IPA);
+                                                espeakPHONEMES_IPA | (separated ? ('_' << 8) : 0));
         if (ipa != NULL) {
             size_t length = strlen(ipa);
             if (length > 0 && length <= 4096) {

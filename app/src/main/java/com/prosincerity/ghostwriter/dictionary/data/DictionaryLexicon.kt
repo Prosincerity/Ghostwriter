@@ -11,7 +11,7 @@ internal class DictionaryLexicon(private val data: DictionarySearchData, private
     private val decompositions = mutableMapOf<String, List<GermanDecompounder.Part>>()
     private var probes: MutableSet<String>? = null
     val decompounder = GermanDecompounder(
-        pronunciations = { word -> request(word); words[word].orEmpty().map { it.ipa } },
+        pronunciations = { word -> request(word); words[word].orEmpty().mapNotNull { it.keys } },
         contains = { request(it); it in words },
     )
 
@@ -52,11 +52,11 @@ internal class DictionaryLexicon(private val data: DictionarySearchData, private
             data.withSource(language, source) { rows ->
                 for (batch in spellings.chunked(400)) {
                     coroutineContext.ensureActive()
-                    rows.read("SELECT word, ipa FROM dictionary WHERE word IN (${batch.joinToString(",") { "?" }}) ORDER BY word, ipa",
-                        batch.toTypedArray()) { word, ipa ->
+                    rows.read("SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE word IN (${batch.joinToString(",") { "?" }}) ORDER BY word, ipa",
+                        batch.toTypedArray()) { word, ipa, keys ->
                         val entries = words.getOrPut(GermanDecompounder.key(word)) { mutableListOf() }
-                        if (entries.none { it.word == word && it.ipa == ipa }) {
-                            entries += DictionaryMatch(word, ipa, source.pronunciationSource)
+                        if (entries.none { it.word == word && it.keys == keys && it.source == source.pronunciationSource }) {
+                            entries += DictionaryMatch(word, ipa, source.pronunciationSource, keys = keys)
                         }
                     }
                 }

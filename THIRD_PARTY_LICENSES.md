@@ -18,9 +18,9 @@ the **Apache License 2.0**. The complete upstream license is packaged in
 
 ## Ghostwriter Dictionary index code
 
-The IPA tokenizer and search-key rules in `IpaSearchKeys.kt` and headword
+The IPA tokenizer and search-key rules in `IpaKeyCodec.kt` and `IpaSearchKeys.kt` and headword
 normalization in `DictionaryHeadword.kt` are adapted from Ghostwriter Dictionary's
-`scripts/generate_rhyme_db.py` and `scripts/clean_rhyme_wordlist.py`. Copyright (c) 2026
+`scripts/ipa_reversal.py`, `scripts/ipa_tokens.py` and `scripts/clean_rhyme_words.py`. Copyright (c) 2026
 Ghostwriter Dictionary contributors. That source code is under the **MIT
 License**; its complete notice is packaged in
 [`Ghostwriter-Dict-MIT.txt`](app/src/main/assets/licenses/Ghostwriter-Dict-MIT.txt).
@@ -50,7 +50,7 @@ speechPlayer components. Build and data-generation details are in
 ## Downloadable rhyme dictionaries
 
 The six databases in the
-[`kaikki-v20260920` release](https://github.com/Prosincerity/Ghostwriter-Dict/releases/tag/kaikki-v20260920)
+[Ghostwriter Dictionary releases](https://github.com/Prosincerity/Ghostwriter-Dict/releases)
 are offered under **Creative Commons Attribution-ShareAlike 4.0 International
 (CC BY-SA 4.0)**. Their authoritative attribution and modification notice is
 [Ghostwriter Dictionary's LICENSE-DATA.md](https://github.com/Prosincerity/Ghostwriter-Dict/blob/main/LICENSE-DATA.md).

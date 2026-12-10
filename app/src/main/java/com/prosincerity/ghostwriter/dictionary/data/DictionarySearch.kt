@@ -16,6 +16,7 @@ internal data class DictionaryMatch(
     val ipa: String,
     val source: PronunciationSource,
     val components: List<String> = emptyList(),
+    val keys: IpaSearchKeys.Keys? = null,
 )
 
 internal data class DictionarySearchResult(
@@ -41,7 +42,7 @@ internal class DictionarySearch(
     ): DictionarySearchResult = withContext(Dispatchers.IO) {
         require(page >= 0)
         require(language in data.languages)
-        val normalized = DictionaryHeadword.normalize(word.trim())
+        val normalized = DictionaryHeadword.lookupSpelling(word.trim(), language)
         if (normalized.isEmpty()) return@withContext DictionarySearchResult(null, emptyList())
         val firstIndex = page.toLong() * PAGE_SIZE
         require(firstIndex < Int.MAX_VALUE - PAGE_SIZE)
@@ -49,12 +50,19 @@ internal class DictionarySearch(
             require(language == "de") { "Double rhyme currently supports German" }
             return@withContext DoubleRhymeSearch(data).search(normalized, page)
         }
+        if (DictionaryHeadword.normalizedEligible(word.trim(), language) == null) {
+            return@withContext DictionarySearchResult(null, emptyList())
+        }
         val nextPageIndex = (firstIndex + PAGE_SIZE).toInt()
         val pronunciation = data.lookup(normalized, language)
         val lexicon = if (mode == DictionarySearchMode.RHYME && language == "de") {
             DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
         } else null
-        val plan = DictionarySearchPlan.fromIpa(pronunciation?.ipa.orEmpty(), language, mode)
+        val queryKeys = pronunciation?.let { result ->
+            if (result.variants.isEmpty()) result.ipa.mapNotNull { IpaSearchKeys.fromIpa(it, language) }
+            else result.variants.mapNotNull { it.keys }
+        }.orEmpty()
+        val plan = DictionarySearchPlan.fromKeys(queryKeys, language, mode)
         val matches = linkedMapOf<String, DictionaryMatch>()
         val earlierPageWords = mutableSetOf<String>()
         var filteredCount = -1
@@ -64,13 +72,13 @@ internal class DictionarySearch(
             val collected = matches.values.toList()
             val excluded = when (mode) {
                 DictionarySearchMode.RHYME -> CompoundRhymeFilter.excludedWords(
-                    collected.map { CompoundRhymeFilter.Entry(it.word, it.ipa) },
-                    pronunciation?.ipa.orEmpty().map { CompoundRhymeFilter.Entry(normalized, it) },
+                    collected.map { CompoundRhymeFilter.Entry(it.word, it.ipa, it.keys) },
+                    queryKeys.map { CompoundRhymeFilter.Entry(normalized, "", it) },
                     language,
                     lexicon?.let { it::decompound },
                 )
                 DictionarySearchMode.ASSONANCE -> AssonanceFormFilter.excludedWords(
-                    collected.map { AssonanceFormFilter.Entry(it.word, it.ipa) }, language, earlierPageWords,
+                    collected.map { AssonanceFormFilter.Entry(it.word, it.ipa, it.keys) }, language, earlierPageWords,
                 )
                 else -> emptySet()
             }
@@ -114,10 +122,10 @@ internal class DictionarySearch(
                 scanSources { database, source ->
                     collectRows(
                         database,
-                        "SELECT word, ipa FROM dictionary WHERE assonance_reversed = ? " +
+                        "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE assonance_reversed = ? " +
                             "ORDER BY word, ipa",
                         arrayOf(key.value), normalized, source, matches, ::enough,
-                    ) { ipa -> IpaSearchKeys.fromIpa(ipa, language)?.assonance == key.value }
+                    ) { it.assonance == key.value }
                 }
                 if (enough()) break
             }
@@ -129,31 +137,11 @@ internal class DictionarySearch(
                 scanSources { database, source ->
                     collectRows(
                         database,
-                        "SELECT word, ipa FROM dictionary WHERE assonance_reversed LIKE ? ESCAPE '!' " +
+                        "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE (assonance_reversed = ? OR (assonance_reversed >= ? AND assonance_reversed < ?)) " +
                             "ORDER BY assonance_reversed, word, ipa",
-                        arrayOf("${escapeLike(prefix)}%"), normalized, source, matches, ::enough,
-                    ) { ipa ->
-                        val candidate = IpaSearchKeys.fromIpa(ipa, language)?.assonance
-                        candidate == prefix || candidate?.startsWith("$prefix ") == true
-                    }
-                }
-                if (enough()) break
-            }
-            return@withContext result()
-        }
-        if (mode == DictionarySearchMode.WORD_SUFFIX) {
-            for (searchPrefix in plan.prefixes) {
-                scanSources { database, source ->
-                    val suffix = searchPrefix.tokens ?: return@scanSources
-                    val pattern = suffix.asReversed().joinToString("%") { escapeLike(it) } + "%"
-                    collectRows(
-                        database,
-                        "SELECT word, ipa FROM dictionary WHERE ipa_reversed LIKE ? ESCAPE '!' " +
-                            "ORDER BY ipa_reversed, word, ipa",
-                        arrayOf(pattern), normalized, source, matches, ::enough,
-                    ) { ipa ->
-                        val candidate = IpaSearchKeys.fromIpa(ipa, language) ?: return@collectRows false
-                        IpaSearchKeys.phonemeTokens(candidate).takeLast(suffix.size) == suffix
+                        arrayOf(prefix, "$prefix ", "$prefix!"), normalized, source, matches, ::enough,
+                    ) { keys ->
+                        keys.assonance == prefix || keys.assonance.startsWith("$prefix ")
                     }
                 }
                 if (enough()) break
@@ -164,20 +152,18 @@ internal class DictionarySearch(
             if (mode == DictionarySearchMode.WORD_PREFIX) {
                 collectRows(
                     database,
-                    "SELECT word, ipa FROM dictionary WHERE word LIKE ? ESCAPE '!' " +
+                    "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE word LIKE ? ESCAPE '\\' " +
                         "ORDER BY word, ipa",
                     arrayOf("${escapeLike(normalized)}%"), normalized, source, matches, ::enough,
                 ) { true }
             } else {
                 for (searchPrefix in plan.prefixes) {
-                    val prefix = searchPrefix.value
-                    val sql = "SELECT word, ipa FROM dictionary WHERE ipa_reversed LIKE ? ESCAPE '!' " +
-                        "ORDER BY length(ipa_reversed), ipa_reversed, word, ipa"
-                    collectRows(database, sql, arrayOf("${escapeLike(prefix)}%"),
-                        normalized, source, matches, ::enough,
-                        prepare = { lexicon?.prepare(it.map(DictionaryMatch::word)) }) { ipa ->
-                        val candidateKeys = IpaSearchKeys.fromIpa(ipa, language) ?: return@collectRows false
-                        IpaSearchKeys.rimeTokens(candidateKeys, language) == searchPrefix.tokens
+                    val suffix = requireNotNull(searchPrefix.tokens)
+                    val candidates = DictionaryTokenQuery(suffix, mode == DictionarySearchMode.RHYME)
+                    collectRows(database, candidates.sql, candidates.arguments, normalized, source, matches, ::enough,
+                        prepare = { lexicon?.prepare(it.map(DictionaryMatch::word)) }) { keys ->
+                        if (mode == DictionarySearchMode.RHYME) IpaSearchKeys.rimeTokens(keys, language) == suffix
+                        else IpaSearchKeys.phonemeTokens(keys).takeLast(suffix.size) == suffix
                     }
                     if (enough()) break
                 }
@@ -195,15 +181,15 @@ internal class DictionarySearch(
         matches: MutableMap<String, DictionaryMatch>,
         enough: () -> Boolean,
         prepare: suspend (List<DictionaryMatch>) -> Unit = {},
-        validIpa: (String) -> Boolean,
+        validIpa: (IpaSearchKeys.Keys) -> Boolean,
     ) {
         var offset = 0
         while (!enough()) {
             val added = mutableListOf<DictionaryMatch>()
-            val rows = database.read("$sql LIMIT $SCAN_LIMIT OFFSET $offset", args) { candidate, ipa ->
+            val rows = database.read("$sql LIMIT $SCAN_LIMIT OFFSET $offset", args) { candidate, ipa, keys ->
                 if (candidate != input && candidate !in matches) {
-                    if (validIpa(ipa)) {
-                        val match = DictionaryMatch(candidate, ipa, source)
+                    if (validIpa(keys)) {
+                        val match = DictionaryMatch(candidate, ipa, source, keys = keys)
                         matches[candidate] = match
                         added += match
                     }
@@ -221,7 +207,7 @@ internal class DictionarySearch(
 
         fun escapeLike(value: String): String = buildString {
             value.forEach { character ->
-                if (character == '!' || character == '%' || character == '_') append('!')
+                if (character == '\\' || character == '%' || character == '_') append('\\')
                 append(character)
             }
         }

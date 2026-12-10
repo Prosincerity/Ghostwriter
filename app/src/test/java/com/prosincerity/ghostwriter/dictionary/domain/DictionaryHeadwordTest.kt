@@ -17,15 +17,14 @@ class DictionaryHeadwordTest {
 
     @Test
     fun acceptsProducerEligibleHeadwords() {
-        listOf("t.b.a", "rock&roll", "'cause", "'Merica", "Hawaiʻian", "AC/DC", "100%", "C++",
-            "mother-in-law", "don't", "losin'", "7").forEach {
+        listOf("Hawaiʻian", "7", "äußerst", "CO2").forEach {
             assertTrue(it, DictionaryHeadword.eligible(it))
         }
     }
 
     @Test
     fun rejectsProducerIneligibleHeadwords() {
-        listOf("", "ü", "ß", "zyg-", "Dr.", "a..b", "a-7", "rock&", "tw*t", "email@example.com",
+        listOf("", "t.b.a", "rock&roll", "don\'t", "100%", "AC/DC", "ü", "ß", "zyg-", "Dr.", "a..b", "a-7", "rock&", "tw*t", "email@example.com",
             "AC/", "/DC", "100%off", "%100", "C+17", "+C", "two words", "snow☃man",
             "rock''roll").forEach {
             assertFalse(it, DictionaryHeadword.eligible(it))
@@ -33,9 +32,9 @@ class DictionaryHeadwordTest {
     }
 
     @Test
-    fun plusRunsMustFollowALetterAndFinishTheHeadword() {
+    fun punctuationIsRejectedIncludingTrailingPlusRuns() {
         listOf("C+", "C++", "grade" + "+".repeat(10_000), "a-b++").forEach {
-            assertTrue(it, DictionaryHeadword.eligible(it))
+            assertFalse(it, DictionaryHeadword.eligible(it))
         }
         listOf("+", "++", "7++", "C++17", "C++D+", "C++ ", "a..b++", "C'++").forEach {
             assertFalse(it, DictionaryHeadword.eligible(it))

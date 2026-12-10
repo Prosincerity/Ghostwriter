@@ -43,8 +43,10 @@ checksums, or conflicts with GitHub asset digests reject the release metadata.
 
 `DictionaryInstaller.kt` streams decompressed data into versioned app-private
 storage. It verifies the entire compressed archive's SHA-256 and size, then
-checks that the required columns can be queried before activating the staged
-database. Schema validation is not a full content audit.
+requires SQLite `PRAGMA user_version = 3` and checks the dictionary columns
+before activating it. Reads and fallback discovery apply the same check. A
+regenerated archive can replace an incompatible installation at the same path.
+Publish a fresh release tag for each rebuild of an upstream snapshot.
 Failed or cancelled installs remove staging files and retain usable older data.
 The downloads screen offers an update when an older release is available
 offline but the selected latest release is missing. Failed updates retain that action
@@ -63,15 +65,16 @@ The required `dictionary` columns are:
 
 ## Pronunciation lookup
 
-`DictionaryPronunciations.kt` returns all variants from the first matching source:
+`DictionaryPronunciations.kt` reads every variant from both installed sources,
+with Wiktionary first. Each row supplies the original IPA for display, the
+authoritative reversed fields for matching, and the normalized assonance key.
+Bundled eSpeak supplies a pronunciation if both dictionaries miss. Its separated
+phoneme output supplies boundaries when its spelling agrees with the query IPA.
 
-1. Installed Wiktionary index.
-2. Installed eSpeak index.
-3. Bundled [native engine](ESPEAK_NATIVE.md).
-
-Variants from different sources are not merged. `DictionaryHeadword.kt`
-normalizes Unicode NFC, apostrophes, dashes, and subscript digits, then checks
-headword eligibility. Lookup spelling remains case-sensitive.
+Lookup uses NFC, lowercase (including Turkish dotted and dotless I), normalized
+subscript digits and the producer's curated alphabet. Punctuation, spaces, and
+single-letter headwords are ineligible. German double rhyme accepts two
+headwords as a phrase.
 
 ## Search modes
 
@@ -120,9 +123,10 @@ English favors a returned base form. German favors a compatible infinitive,
 then pronunciation-prefix support and shorter spelling. These are heuristics,
 not lemma lookup. Completed pages retain their selected forms.
 
-`IpaSearchKeys.kt` reverses phoneme tokens rather than Unicode characters.
-SQL queries use parameters; `LIKE` escapes literal wildcards. Token checks
-validate candidates after SQL filtering.
+Format 3 stores one escaped IPA field per token, separated by ASCII spaces.
+Indexed binary range searches match whole fields, including attached stress,
+and traverse notation between sounds. Kotlin checks each candidate's phoneme
+sequence and stressed nucleus before accepting a rhyme.
 
 ## German decompounding
 

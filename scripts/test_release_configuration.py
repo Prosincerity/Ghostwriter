@@ -25,7 +25,7 @@ class ReleaseConfigurationTest(unittest.TestCase):
         rules = (ROOT / "app/src/main/keepRules/rules.keep").read_text()
         self.assertIn(f"class {package}.EspeakIpa", rules)
         self.assertIn("private native boolean nativeInitialize(byte[]);", rules)
-        self.assertIn("private native byte[] nativePhonemize(byte[], int);", rules)
+        self.assertIn("private native byte[] nativePhonemize(byte[], int, boolean);", rules)
         for method in ("nativeInitialize", "nativePhonemize"):
             self.assertIn("Java_" + package.replace(".", "_") + "_EspeakIpa_" + method, native)
 

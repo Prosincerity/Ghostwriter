@@ -170,7 +170,7 @@ class DoubleRhymeSearchTest {
                     }
                 }.sortedWith(compareBy<DictionaryMatch> { it.word }.thenBy { it.ipa })
                     .drop(bounds?.get(2)?.toInt() ?: 0).take(bounds?.get(1)?.toInt() ?: Int.MAX_VALUE)
-                batch.forEach { onRow(it.word, it.ipa) }
+                batch.forEach { onRow(it.word, it.ipa, IpaSearchKeys.fromIpa(it.ipa, language)!!) }
                 batch.size
             })
         }

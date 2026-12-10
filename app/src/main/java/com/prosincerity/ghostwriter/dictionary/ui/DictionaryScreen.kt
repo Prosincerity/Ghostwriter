@@ -271,13 +271,17 @@ internal fun DictionaryScreen(
                                     if (pronunciation == null) {
                                         Text("No IPA found for this word", style = MaterialTheme.typography.bodyMedium)
                                     } else {
-                                        Text("IPA: ${pronunciation.ipa.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
-                                        Text(
-                                            "Source: ${sourceLabel(pronunciation.source)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 4.dp),
-                                        )
+                                        val sources = pronunciation.variants.groupBy { it.source }
+                                        val bySource = sources.mapValues { (_, rows) -> rows.map { it.ipa }.distinct() }
+                                            .ifEmpty { mapOf(pronunciation.source to pronunciation.ipa) }
+                                        for ((source, variants) in bySource) {
+                                            Text("IPA: ${variants.joinToString(", ")}", style = MaterialTheme.typography.bodyMedium)
+                                            Text(
+                                                "Source: ${sourceLabel(source)}", style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(top = 4.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

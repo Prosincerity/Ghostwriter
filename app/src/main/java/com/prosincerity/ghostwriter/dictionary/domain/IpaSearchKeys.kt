@@ -3,8 +3,7 @@ package com.prosincerity.ghostwriter.dictionary.domain
 import java.text.Normalizer
 
 /**
- * Adapted from Ghostwriter-Dict's generate_rhyme_db.py token rules for
- * release kaikki-v20260920. Copyright (c) 2026 Ghostwriter Dictionary
+ * Adapted from Ghostwriter-Dict's ipa_tokens.py for database format 3. Copyright (c) 2026 Ghostwriter Dictionary
  * contributors; MIT license. See assets/licenses/Ghostwriter-Dict-MIT.txt.
  */
 internal object IpaSearchKeys {
@@ -39,15 +38,53 @@ internal object IpaSearchKeys {
     private val stress = setOf("ˈ", "ˌ")
     private val postfixCharacters = postfix.mapTo(mutableSetOf()) { it.single() }
     private val prefixCharacters = prefix.mapTo(mutableSetOf()) { it.single() }
-    private val ignored = " ./[]()⟨⟩⁽⁾|-‿_⁀‖⫽︎"
+    private val ignored = " ./[]()⟨⟩⁽⁾|‿⁀‖⫽︎"
 
     data class Keys(val tokens: List<String>, val reversed: String, val assonance: String)
 
-    fun fromIpa(ipa: String, language: String): Keys? {
-        val inventory = candidatesByInitial[language] ?: return null
-        val input = Normalizer.normalize(ipa.trim(), Normalizer.Form.NFC)
-        val tokens = mutableListOf<String>()
+    fun pair(value: String, language: String) = value in candidates.getValue(language)
+    fun vowelBase(value: String?, language: String) = value in vowels.getValue(language)
+
+    fun base(c: Char, language: String): String? {
         val bases = singleBases.getValue(language)
+        val value = c.toString()
+        if (value in bases || c in "ʦʧʤ") return value
+        val nfd = Normalizer.normalize(value, Normalizer.Form.NFD)
+        return nfd.take(1).takeIf { nfd.length > 1 && it in bases && nfd.drop(1).all(::isPostfix) }
+    }
+
+    /** Project whole stored fields into the stress/phoneme sequence used for matching. */
+    fun stored(reversed: String, assonance: String): Keys {
+        val tokens = buildList {
+            for (field in IpaKeyCodec.tokens(reversed)) {
+                if (IpaKeyCodec.ignored(field)) continue
+                val marks = field.takeWhile { it == 'ˈ' || it == 'ˌ' }
+                marks.forEach { add(it.toString()) }
+                field.drop(marks.length).takeIf(String::isNotEmpty)?.let(::add)
+            }
+        }
+        return Keys(tokens, reversed, assonance)
+    }
+
+    fun fromIpa(ipa: String, language: String, espeak: Boolean = false, reference: String? = null): Keys? {
+        if (language !in vowels) return null
+        val fields = IpaKeyCodec.tokenize(ipa, language, espeak, reference)
+        val reversed = IpaKeyCodec.serialize(fields)
+        val keys = stored(reversed, assonance(ipa, language, espeak))
+        val sounds = phonemeTokens(keys)
+        return keys.takeIf { sounds.isNotEmpty() && sounds.all { token -> token.any { base(it, language) != null } } }
+    }
+
+    fun assonance(ipa: String, language: String, espeak: Boolean): String {
+        val inventory = candidatesByInitial.getValue(language)
+        val separated = ipa.trim().replace('‍', '͡').replace('‌', '.')
+        val input = Normalizer.normalize(if (espeak) separated.replace('_', '.') else separated, Normalizer.Form.NFC)
+        val tokens = mutableListOf<String>()
+        fun matchBase(offset: Int): String? {
+            val c = input.getOrNull(offset) ?: return null
+            return inventory[c]?.firstOrNull { input.startsWith(it, offset) }
+                ?: c.toString().takeIf { base(c, language) != null }
+        }
         var position = 0
         var atBoundary = true
         while (position < input.length) {
@@ -68,8 +105,7 @@ internal object IpaSearchKeys {
                 val start = position
                 while (position < input.length && isPostfix(input[position])) position++
                 val modifiers = input.substring(start, position)
-                val following = input.getOrNull(position)?.let { inventory[it] }
-                    ?.firstOrNull { input.startsWith(it, position) }
+                val following = matchBase(position)
                 if (atBoundary && value in prefix && following != null) {
                     position += following.length
                     val token = StringBuilder(modifiers).append(following)
@@ -78,31 +114,19 @@ internal object IpaSearchKeys {
                 } else if (tokens.lastOrNull()?.let(::isPhoneme) == true) {
                     tokens[tokens.lastIndex] += modifiers
                 } else {
-                    return null
+                    tokens += modifiers
                 }
                 atBoundary = false
                 continue
             }
-            var match = inventory[character]?.firstOrNull { input.startsWith(it, position) }
-            if (match == null) {
-                val decomposed = Normalizer.normalize(value, Normalizer.Form.NFD)
-                if (decomposed.length <= 1 || decomposed.take(1) !in bases ||
-                    decomposed.drop(1).any { !isPostfix(it) }
-                ) return null
-                match = value
-            }
+            val match = matchBase(position) ?: value
             position += match.length
             val token = StringBuilder(match)
             while (position < input.length && isPostfix(input[position])) token.append(input[position++])
             tokens += token.toString()
             atBoundary = false
         }
-        if (tokens.none(::isPhoneme)) return null
-        return Keys(
-            tokens = tokens,
-            reversed = tokens.asReversed().joinToString(""),
-            assonance = tokens.filter { isVowel(it, language) }.asReversed().joinToString(" "),
-        )
+        return tokens.filter { isVowel(it, language) }.asReversed().joinToString(" ")
     }
 
     /** Phonemes from the final primary-stressed vowel through the end of the word. */
@@ -116,7 +140,7 @@ internal object IpaSearchKeys {
         } else {
             tokens.indices.filter { isVowel(tokens[it], language) }.singleOrNull()
         } ?: return null
-        return tokens.drop(vowelIndex)
+        return phonemeTokens(tokens.drop(vowelIndex))
     }
 
     /** Minimum overlap shared by phoneme-based modes, counted without stress or tone markers. */
@@ -173,7 +197,8 @@ internal object IpaSearchKeys {
         return decomposed.firstOrNull() in decomposedVowelInitials.getValue(language)
     }
 
-    private fun isPostfix(character: Char): Boolean {
+    internal fun isPostfix(character: Char): Boolean {
+        if (character == '︎') return false
         if (character in postfixCharacters) return true
         if (character in allBaseInitials) return false
         val type = Character.getType(character)

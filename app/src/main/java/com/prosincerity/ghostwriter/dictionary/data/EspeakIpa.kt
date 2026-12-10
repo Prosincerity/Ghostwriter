@@ -13,13 +13,18 @@ import kotlin.coroutines.coroutineContext
 
 internal fun interface IpaGenerator {
     suspend fun ipa(word: String, language: String): String?
+    suspend fun boundaries(word: String, language: String): String? = null
 }
 
 /** Offline IPA fallback backed by the pinned eSpeak NG 1.52 native core. */
 internal class EspeakIpa(context: Context) : IpaGenerator {
     private val appContext = context.applicationContext
 
-    override suspend fun ipa(word: String, language: String): String? = withContext(Dispatchers.IO) {
+    override suspend fun ipa(word: String, language: String) = phonemize(word, language, false)
+
+    override suspend fun boundaries(word: String, language: String) = phonemize(word, language, true)
+
+    private suspend fun phonemize(word: String, language: String, separated: Boolean): String? = withContext(Dispatchers.IO) {
         val voice = when (language) {
             "en" -> 0
             "de" -> 1
@@ -42,7 +47,7 @@ internal class EspeakIpa(context: Context) : IpaGenerator {
             }
         }
         coroutineContext.ensureActive()
-        nativePhonemize(normalized.toByteArray(StandardCharsets.UTF_8), voice)
+        nativePhonemize(normalized.toByteArray(StandardCharsets.UTF_8), voice, separated)
             ?.toString(StandardCharsets.UTF_8)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
@@ -78,7 +83,7 @@ internal class EspeakIpa(context: Context) : IpaGenerator {
     }
 
     private external fun nativeInitialize(path: ByteArray): Boolean
-    private external fun nativePhonemize(word: ByteArray, voice: Int): ByteArray?
+    private external fun nativePhonemize(word: ByteArray, voice: Int, separated: Boolean): ByteArray?
 
     private companion object {
         const val VERSION = "1.52.0"

@@ -2,5 +2,5 @@
 # Keep their class, names, and native signatures while optimizing other code.
 -keep,allowoptimization class com.prosincerity.ghostwriter.dictionary.data.EspeakIpa {
     private native boolean nativeInitialize(byte[]);
-    private native byte[] nativePhonemize(byte[], int);
+    private native byte[] nativePhonemize(byte[], int, boolean);
 }

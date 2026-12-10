@@ -2,6 +2,7 @@ package com.prosincerity.ghostwriter.dictionary.data
 
 import com.prosincerity.ghostwriter.dictionary.domain.DoubleRhymePhonetics
 import com.prosincerity.ghostwriter.dictionary.domain.GermanDecompounder
+import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 
@@ -28,7 +29,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
                 val attested = lexicon.entries(word)
                 val first = attested.firstOrNull()
                 pronunciations[key] = if (first != null) {
-                    PronunciationResult(attested.filter { it.source == first.source }.map { it.ipa }.distinct(), first.source)
+                    PronunciationResult(attested.map { it.ipa }.distinct(), first.source, attested)
                 } else data.lookup(word, "de")
             }
             return pronunciations[key]
@@ -37,8 +38,13 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
         val rightIpa = pronounce(anchors[1]) ?: return DictionarySearchResult(null, emptyList())
         val combined = leftIpa.ipa.flatMap { left -> rightIpa.ipa.map { right -> "$left $right" } }
         val pronunciation = PronunciationResult(combined, weakerSource(leftIpa.source, rightIpa.source))
-        val leftMatcher = DoubleRhymePhonetics.Matcher(leftIpa.ipa)
-        val rightMatcher = DoubleRhymePhonetics.Matcher(rightIpa.ipa)
+        fun profiles(result: PronunciationResult) = if (result.variants.isEmpty()) {
+            result.ipa.mapNotNull(DoubleRhymePhonetics::keys)
+        } else result.variants.mapNotNull { it.keys?.let(DoubleRhymePhonetics::normalized) }
+        val leftProfiles = profiles(leftIpa)
+        val rightProfiles = profiles(rightIpa)
+        val leftMatcher = DoubleRhymePhonetics.Matcher(emptyList(), leftProfiles)
+        val rightMatcher = DoubleRhymePhonetics.Matcher(emptyList(), rightProfiles)
         val used = mutableSetOf<String>()
         val matches = mutableListOf<DictionaryMatch>()
         val offset = page.toLong() * PAGE_SIZE
@@ -55,7 +61,11 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             lexicon.decompound(parts[index]).last().lemma ==
                 lexicon.decompound(anchors[index]).last().lemma
         }
-        val compounds = collect(combined)
+        val pairs = leftProfiles.flatMap { left -> rightProfiles.map { right ->
+            IpaSearchKeys.Keys(left.tokens + right.tokens, "", listOf(right.assonance, left.assonance)
+                .filter(String::isNotEmpty).joinToString(" "))
+        } }
+        val compounds = collect(DoubleRhymePhonetics.Matcher(emptyList(), pairs))
         lexicon.prepare(compounds.map { it.word })
         val attested = mutableListOf<Pair<Int, DictionaryMatch>>()
         for (compound in compounds) {
@@ -66,8 +76,8 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             if (identity(surfaces)) continue
             val first = pronounce(surfaces[0]) ?: continue
             val second = pronounce(surfaces[1]) ?: continue
-            val leftScore = first.ipa.mapNotNull(leftMatcher::distance).minOrNull() ?: continue
-            val rightScore = second.ipa.mapNotNull(rightMatcher::distance).minOrNull() ?: continue
+            val leftScore = profiles(first).mapNotNull(leftMatcher::distance).minOrNull() ?: continue
+            val rightScore = profiles(second).mapNotNull(rightMatcher::distance).minOrNull() ?: continue
             attested += leftScore + rightScore to compound.copy(components = surfaces)
         }
         attested.sortedWith(compareBy<Pair<Int, DictionaryMatch>> { it.first }
@@ -80,13 +90,13 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             }
 
         fun ranked(rows: List<DictionaryMatch>, matcher: DoubleRhymePhonetics.Matcher, anchor: String): List<DictionaryMatch> = rows
-            .mapNotNull { match -> matcher.distance(match.ipa)?.let { it to match } }
+            .mapNotNull { match -> match.keys?.let(DoubleRhymePhonetics::normalized)?.let(matcher::distance)?.let { it to match } }
             .sortedWith(compareBy<Pair<Int, DictionaryMatch>> { it.first }
                 .thenBy { it.second.source.ordinal }.thenBy { it.second.word }.thenBy { it.second.ipa })
             .map { it.second }.distinctBy { GermanDecompounder.key(it.word) }
             .filterNot { GermanDecompounder.key(it.word) == GermanDecompounder.key(anchor) }
-        val left = ranked(collect(leftIpa.ipa, leftMatcher), leftMatcher, anchors[0])
-        val right = ranked(collect(rightIpa.ipa, rightMatcher), rightMatcher, anchors[1])
+        val left = ranked(collect(leftMatcher), leftMatcher, anchors[0])
+        val right = ranked(collect(rightMatcher), rightMatcher, anchors[1])
         val remaining = right.associateByTo(linkedMapOf()) { GermanDecompounder.key(it.word) }
         used.forEach(remaining::remove)
         // Pair the strongest remaining alternatives without constructing a Cartesian product.
@@ -111,9 +121,9 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
     }
 
     private suspend fun collect(
-        ipa: List<String>, matcher: DoubleRhymePhonetics.Matcher = DoubleRhymePhonetics.Matcher(ipa),
+        matcher: DoubleRhymePhonetics.Matcher,
     ): List<DictionaryMatch> {
-        val keys = DoubleRhymePhonetics.indexKeys(ipa).toList()
+        val keys = matcher.indexKeys().toList()
         if (keys.isEmpty()) return emptyList()
         val matches = mutableListOf<DictionaryMatch>()
         for (source in DictionarySource.entries) {
@@ -122,16 +132,16 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
                 // This mode consumes the entire bucket. One covering-index cursor avoids
                 // sorting and revisiting the bucket for each 200-row OFFSET page.
                 rows.read(
-                    "SELECT word, ipa FROM dictionary WHERE assonance_reversed IN (${keys.joinToString(",") { "?" }}) " +
+                    "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE assonance_reversed IN (${keys.joinToString(",") { "?" }}) " +
                         "ORDER BY assonance_reversed, word, ipa", keys.toTypedArray(),
-                ) { word, candidate ->
-                    if (matcher.matchesVowels(candidate)) {
-                        matches += DictionaryMatch(word, candidate, source.pronunciationSource)
+                ) { word, candidate, candidateKeys ->
+                    if (matcher.matchesVowels(DoubleRhymePhonetics.normalized(candidateKeys))) {
+                        matches += DictionaryMatch(word, candidate, source.pronunciationSource, keys = candidateKeys)
                     }
                 }
             }
         }
-        return matches.distinctBy { it.word to it.ipa }
+        return matches
     }
 
     private fun weakerSource(first: PronunciationSource, second: PronunciationSource): PronunciationSource =
