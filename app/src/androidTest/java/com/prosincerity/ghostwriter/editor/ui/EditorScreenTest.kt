@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -43,8 +44,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.prosincerity.ghostwriter.projects.data.ProjectLyricsStorage
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
 import com.prosincerity.ghostwriter.editor.data.EditorSaveQueue
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRole
@@ -323,15 +326,17 @@ class EditorScreenTest {
         try {
             com.prosincerity.ghostwriter.settings.Settings.setAutosaveIntervalSeconds(context, 1)
             setEditorContent(title, visible)
-            composeRule.onNode(hasSetTextAction()).performTextReplacement("Autosaved verse")
+            composeRule.onNode(hasSetTextAction()).setEditableText("Autosaved verse")
             composeRule.mainClock.advanceTimeBy(1000)
             composeRule.waitUntil(5000) { ProjectStorage.loadLatest(project) == "Autosaved verse" }
             File(project, "project.json").delete()
             File(project, "project.json/keep").apply { parentFile!!.mkdir(); writeText("keep") }
             composeRule.onNodeWithContentDescription("Project Info").performClick()
-            composeRule.onNodeWithText("BPM (optional)").performTextReplacement("123")
+            waitUntilTextExists("Project Information")
+            composeRule.onNodeWithText("BPM (optional)").setEditableText("123")
             composeRule.onNodeWithText("Save").performClick()
-            composeRule.waitForIdle()
+            composeRule.onNodeWithText("Project Information").assertDoesNotExist()
+            kotlinx.coroutines.runBlocking { EditorSaveQueue.process.awaitIdle() }
             assertEquals(null, ProjectStorage.loadMetadata(project, title).bpm)
             assertEquals("keep", File(project, "project.json/keep").readText())
         } finally {
@@ -679,10 +684,10 @@ class EditorScreenTest {
 
             waitUntilTextExists(projectTitle)
             composeRule.onNodeWithContentDescription("Project Info").performClick()
-            composeRule.onNodeWithText("Project Information").assertExists()
+            waitUntilTextExists("Project Information")
             composeRule.onNodeWithText("Title: $projectTitle").assertExists()
-            composeRule.onNodeWithText("BPM (optional)").performTextInput("96")
-            composeRule.onNodeWithText("Musical Key (optional)").performTextInput("C Minor")
+            composeRule.onNodeWithText("BPM (optional)").setEditableText("96")
+            composeRule.onNodeWithText("Musical Key (optional)").setEditableText("C Minor")
             composeRule.onNodeWithText("Save").performClick()
 
             composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -690,15 +695,16 @@ class EditorScreenTest {
                 metadata.bpm == 96 && metadata.key == "C Minor"
             }
 
-            composeRule.onNode(hasSetTextAction()).performTextInput(lyrics)
+            composeRule.onNode(hasSetTextAction()).setEditableText(lyrics)
             composeRule.onNodeWithContentDescription("Save").performClick()
+            val manualSnapshot = projectDir.resolve(ProjectLyricsStorage.MANUAL_FILE_NAME)
             composeRule.waitUntil(timeoutMillis = 5_000) {
-                ProjectStorage.loadLatest(projectDir) == lyrics
+                manualSnapshot.isFile && manualSnapshot.readText() == lyrics
             }
             composeRule.runOnIdle { assertTrue(feedback.isEmpty()) }
 
             val exitLyrics = "$lyrics\nWritten after the manual save"
-            composeRule.onNode(hasSetTextAction()).performTextReplacement(exitLyrics)
+            composeRule.onNode(hasSetTextAction()).setEditableText(exitLyrics)
             composeRule.onNodeWithContentDescription("Back").performClick()
             composeRule.waitForIdle()
 
@@ -1064,6 +1070,13 @@ class EditorScreenTest {
     private fun waitUntilTextExists(text: String) {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    // Persistence tests can edit text through semantics without starting an IME session.
+    private fun SemanticsNodeInteraction.setEditableText(text: String) {
+        performSemanticsAction(SemanticsActions.SetText) { setText ->
+            assertTrue(setText(AnnotatedString(text)))
         }
     }
 
