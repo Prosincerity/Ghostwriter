@@ -22,7 +22,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             else -> return DictionarySearchResult(null, emptyList())
         }
         val pronunciations = mutableMapOf<String, PronunciationResult?>()
-        suspend fun pronounce(word: String): PronunciationResult? {
+        suspend fun componentPronunciation(word: String): PronunciationResult? {
             val key = GermanDecompounder.key(word)
             if (key !in pronunciations) {
                 lexicon.load(listOf(word))
@@ -34,10 +34,19 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             }
             return pronunciations[key]
         }
-        val leftIpa = pronounce(anchors[0]) ?: return DictionarySearchResult(null, emptyList())
-        val rightIpa = pronounce(anchors[1]) ?: return DictionarySearchResult(null, emptyList())
-        val combined = leftIpa.ipa.flatMap { left -> rightIpa.ipa.map { right -> "$left $right" } }
-        val pronunciation = PronunciationResult(combined, weakerSource(leftIpa.source, rightIpa.source))
+        val leftIpa = data.lookup(anchors[0], "de") ?: return DictionarySearchResult(null, emptyList())
+        val rightIpa = if (anchors[1] == anchors[0]) leftIpa else
+            data.lookup(anchors[1], "de") ?: return DictionarySearchResult(null, emptyList())
+        fun forms(anchor: PronunciationResult) = anchor.variants.map { it.ipa to it.source }.distinct()
+            .ifEmpty { anchor.ipa.map { it to anchor.source } }
+        val rightForms = forms(rightIpa)
+        val combined = forms(leftIpa).flatMap { (left, leftSource) ->
+            rightForms.map { (right, rightSource) ->
+                DictionaryMatch(input, "$left $right", weakerSource(leftSource, rightSource))
+            }
+        }.distinct()
+        val pronunciation = PronunciationResult(combined.map { it.ipa }.distinct(),
+            weakerSource(leftIpa.source, rightIpa.source), combined)
         fun profiles(result: PronunciationResult) = if (result.variants.isEmpty()) {
             result.ipa.mapNotNull(DoubleRhymePhonetics::keys)
         } else result.variants.mapNotNull { it.keys?.let(DoubleRhymePhonetics::normalized) }
@@ -74,8 +83,8 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             if (parts.size < 2) continue
             val surfaces = listOf(parts.dropLast(1).joinToString("") { it.surface }, parts.last().surface)
             if (identity(surfaces)) continue
-            val first = pronounce(surfaces[0]) ?: continue
-            val second = pronounce(surfaces[1]) ?: continue
+            val first = componentPronunciation(surfaces[0]) ?: continue
+            val second = componentPronunciation(surfaces[1]) ?: continue
             val leftScore = profiles(first).mapNotNull(leftMatcher::distance).minOrNull() ?: continue
             val rightScore = profiles(second).mapNotNull(rightMatcher::distance).minOrNull() ?: continue
             attested += leftScore + rightScore to compound.copy(components = surfaces)

@@ -17,8 +17,8 @@ Use the remove button beside an installed source to free storage. Removal works
 offline and deletes all versions of that language/source, including unusable
 files and abandoned downloads. Other languages and sources remain installed;
 the removed source can be downloaded again later.
-Installed search works offline. Bundled pronunciation generation can supply IPA
-for a missing input, but searchable result words come from installed indexes.
+Installed search works offline. For each eligible query word, bundled eSpeak contributes a pronunciation
+alongside the installed variants. Result words come from installed indexes.
 
 ## Release manifest and installation
 
@@ -68,7 +68,10 @@ The required `dictionary` columns are:
 `DictionaryPronunciations.kt` reads every variant from both installed sources,
 with Wiktionary first. Each row supplies the original IPA for display, the
 authoritative reversed fields for matching, and the normalized assonance key.
-Bundled eSpeak supplies a pronunciation if both dictionaries miss. Its separated
+Bundled eSpeak also pronounces every eligible query, including both anchors of
+a German double rhyme. Phonetic modes search across the combined variants.
+Word prefix displays the variants and matches the written prefix. Its result
+list contains each matching headword once. The engine’s separated
 phoneme output supplies boundaries when its spelling agrees with the query IPA.
 
 Lookup uses NFC, lowercase (including Turkish dotted and dotless I), normalized

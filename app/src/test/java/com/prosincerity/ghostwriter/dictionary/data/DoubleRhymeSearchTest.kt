@@ -155,7 +155,7 @@ class DoubleRhymeSearchTest {
     ) : DictionarySearchData {
         override val languages = setOf("de")
         override suspend fun lookup(word: String, language: String): PronunciationResult? =
-            wiki.filter { it.word == word }.map { it.ipa }.takeIf { it.isNotEmpty() }
+            wiki.filter { it.word.equals(word, ignoreCase = true) }.map { it.ipa }.takeIf { it.isNotEmpty() }
                 ?.let { PronunciationResult(it, PronunciationSource.WIKTIONARY) }
                 ?: generated[word]?.let { PronunciationResult(it, PronunciationSource.ESPEAK_GENERATED) }
         override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {

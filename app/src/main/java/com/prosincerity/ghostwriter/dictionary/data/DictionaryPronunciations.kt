@@ -1,6 +1,8 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
+import android.util.Log
 import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -36,16 +38,23 @@ internal class DictionaryPronunciations(
                     }
                 }
             }
+            coroutineContext.ensureActive()
+            try {
+                generator.ipa(normalized, language)?.let { ipa ->
+                    val keys = IpaSearchKeys.fromIpa(ipa, language, espeak = true,
+                        reference = generator.boundaries(normalized, language))
+                    add(DictionaryMatch(normalized, ipa, PronunciationSource.ESPEAK_GENERATED, keys = keys))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (isEmpty()) throw failure
+                Log.w("DictionaryPronunciations", "Using installed pronunciations after generation failed", failure)
+            } catch (failure: UnsatisfiedLinkError) {
+                if (isEmpty()) throw failure
+                Log.w("DictionaryPronunciations", "Using installed pronunciations because eSpeak is unavailable", failure)
+            }
         }
-        if (variants.isNotEmpty()) return@withContext PronunciationResult(
-            variants.map { it.ipa }.distinct(), variants.first().source, variants,
-        )
-        coroutineContext.ensureActive()
-        generator.ipa(normalized, language)?.let { ipa ->
-            val keys = IpaSearchKeys.fromIpa(ipa, language, espeak = true,
-                reference = generator.boundaries(normalized, language))
-            PronunciationResult(listOf(ipa), PronunciationSource.ESPEAK_GENERATED,
-                listOf(DictionaryMatch(normalized, ipa, PronunciationSource.ESPEAK_GENERATED, keys = keys)))
-        }
+        variants.firstOrNull()?.let { PronunciationResult(variants.map { it.ipa }.distinct(), it.source, variants) }
     }
 }

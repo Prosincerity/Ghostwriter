@@ -18,6 +18,37 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class DictionarySearchInstrumentedTest {
     @Test
+    fun storedAndGeneratedQueryVariantsFindDistinctMatches() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(dir, "wiktionary.db"), listOf(
+            germanRow("probe", "at"), germanRow("kurz", "bat"), germanRow("ring", "bit"),
+            germanRow("klang", "but"), germanRow("proben", "ə"), germanRow("ziel", "op"),
+            germanRow("ton", "bop"),
+        ))
+        database(File(dir, "espeak.db"), listOf(germanRow("probe", "it")))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { word, _ ->
+            if (word == "probe") "ut" else null
+        })
+        for (mode in listOf(DictionarySearchMode.RHYME, DictionarySearchMode.WORD_SUFFIX,
+                DictionarySearchMode.ASSONANCE, DictionarySearchMode.WORD_PREFIX)) {
+            val result = runBlocking { search.search("PROBE", "de", mode) }
+            assertEquals(listOf("at", "it", "ut"), result.pronunciation?.ipa)
+            assertEquals(PronunciationSource.entries.toList(), result.pronunciation?.variants?.map { it.source })
+            val words = result.matches.map { it.word }
+            if (mode == DictionarySearchMode.WORD_PREFIX) assertEquals(listOf("proben"), words)
+            else assertEquals(setOf("kurz", "ring", "klang"), words.toSet())
+        }
+        // Only the generated left anchor has a partner after removing its two stored matches.
+        SQLiteDatabase.openDatabase(File(dir, "wiktionary.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("DELETE FROM dictionary WHERE word IN ('kurz', 'ring')")
+        }
+        val double = runBlocking { search.search("probe ziel", "de", DictionarySearchMode.DOUBLE_RHYME) }
+        assertEquals(listOf("klang + ton"), double.matches.map { it.word })
+        assertTrue("ut op" in double.pronunciation!!.ipa)
+    }
+
+    @Test
     fun authoritativeFieldsAndIndexedTokenBoundaries() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
@@ -29,7 +60,7 @@ class DictionarySearchInstrumentedTest {
             Row("switch", "ˈhats(en)", "(en) s t a ˈh", "a"),
             Row("marked", "hˈˌats", "s t ˈˌa h", "a"),
         ))
-        val search = DictionarySearch(installer)
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
         val result = runBlocking { search.search("INPUT", "de", DictionarySearchMode.RHYME) }
         assertEquals(setOf("split", "dotted", "switch", "marked"), result.matches.map { it.word }.toSet())
         installer.openReadOnly("de", DictionarySource.WIKTIONARY)!!.use { db ->

@@ -16,7 +16,7 @@ internal fun interface IpaGenerator {
     suspend fun boundaries(word: String, language: String): String? = null
 }
 
-/** Offline IPA fallback backed by the pinned eSpeak NG 1.52 native core. */
+/** Offline IPA generation backed by the pinned eSpeak NG 1.52 native core. */
 internal class EspeakIpa(context: Context) : IpaGenerator {
     private val appContext = context.applicationContext
 
