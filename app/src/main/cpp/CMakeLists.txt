@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.10)
 project(ghostwriter_ipa LANGUAGES C CXX)
 
-# eSpeak NG 1.52 has a CMake minimum older than CMake 4 accepts by default.
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+# Build eSpeak NG with the same minimum policy version as the Android JNI target.
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 set(USE_MBROLA OFF CACHE BOOL "" FORCE)
 set(USE_LIBSONIC OFF CACHE BOOL "" FORCE)
 set(USE_LIBPCAUDIO OFF CACHE BOOL "" FORCE)
