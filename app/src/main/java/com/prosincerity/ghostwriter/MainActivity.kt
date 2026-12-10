@@ -282,7 +282,9 @@ private fun GhostwriterApp(
         is Screen.About -> AboutScreen(
             versionName = versionName,
             onBack = { screen = current.returnTo },
-            onOpenLink = { url -> onOpenExternalLink(context, url) },
+            onOpenLink = { url ->
+                val _ = onOpenExternalLink(context, url)
+            },
         )
     }
 }

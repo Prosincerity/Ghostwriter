@@ -254,9 +254,9 @@ internal class SmoothLoopPlayback(
         } catch (problem: Exception) {
             if (!closed.get()) { failure = problem; signal(FAILED) }
         } finally {
-            runCatching { track?.pause() }
-            runCatching { track?.flush() }
-            runCatching { track?.release() }
+            val _ = runCatching { track?.pause() }
+            val _ = runCatching { track?.flush() }
+            val _ = runCatching { track?.release() }
             source.close()
         }
     }

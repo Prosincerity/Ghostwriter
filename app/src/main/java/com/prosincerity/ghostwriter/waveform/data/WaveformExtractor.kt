@@ -238,8 +238,10 @@ object WaveformExtractor {
 
             return if (decodedFrameCount > 0L) buckets else IntArray(0)
         } finally {
-            if (codecStarted) runCatching { codec?.stop() }
-            runCatching { codec?.release() }
+            if (codecStarted) {
+                val _ = runCatching { codec?.stop() }
+            }
+            val _ = runCatching { codec?.release() }
             extractor.release()
         }
     }
@@ -412,7 +414,9 @@ object WaveformExtractor {
             check(frames > 0L) { "Batched decoder produced no PCM" }
             return buckets
         } finally {
-            if (started) runCatching { codec.stop() }
+            if (started) {
+                val _ = runCatching { codec.stop() }
+            }
             callbacks.quitSafely()
             callbacks.join()
         }

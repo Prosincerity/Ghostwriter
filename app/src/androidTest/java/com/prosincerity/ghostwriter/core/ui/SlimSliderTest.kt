@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.prosincerity.ghostwriter.core.ui.theme.GhostwriterTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,14 +35,14 @@ class SlimSliderTest {
             }
         }
         composeRule.onNodeWithTag("slider")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.75f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0.75f)) }
         composeRule.runOnIdle {
             assertEquals(0.75f, value)
             range = -2f..10f
             callback = { value = it; owner = "second" }
         }
         composeRule.onNodeWithTag("slider")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(8f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(8f)) }
         composeRule.runOnIdle {
             assertEquals(8f, value)
             assertEquals("second", owner)
@@ -50,7 +51,7 @@ class SlimSliderTest {
         composeRule.onNodeWithTag("slider").assertIsNotEnabled()
         composeRule.runOnIdle { enabled = true }
         composeRule.onNodeWithTag("slider")
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(-1f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(-1f)) }
         composeRule.runOnIdle { assertEquals(-1f, value) }
     }
 }

@@ -128,7 +128,7 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
             }
             if (verified != snapshot) throw IOException("Couldn't verify the lyric save")
         } catch (failure: Exception) {
-            runCatching { DocumentsContract.deleteDocument(resolver, uri) }
+            val _ = runCatching { DocumentsContract.deleteDocument(resolver, uri) }
             throw failure
         }
         // KeepCount includes this new durable snapshot. Never prune before verification.
@@ -137,7 +137,9 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
     }
 
     private fun prune(saved: List<Saved>, keep: Int) {
-        saved.drop(keep).forEach { runCatching { DocumentsContract.deleteDocument(resolver, it.entry.uri) } }
+        for (snapshot in saved.drop(keep)) {
+            val _ = runCatching { DocumentsContract.deleteDocument(resolver, snapshot.entry.uri) }
+        }
     }
 
     /** Restore missing/older working copies, preserving newer local drafts and beat files. */

@@ -27,6 +27,7 @@ import com.prosincerity.ghostwriter.typography.SystemFontFile
 import com.prosincerity.ghostwriter.core.ui.theme.GhostwriterTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -174,7 +175,9 @@ class SettingsScreenTest {
 
         val preview = composeRule.onNodeWithText("Find the rhythm in the words\nLet the next line carry the beat")
         val results = mutableListOf<TextLayoutResult>()
-        preview.performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        preview.performScrollTo().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(results))
+        }
         assertEquals(TextAlign.Justify, results.single().layoutInput.style.textAlign)
         assertEquals(0.sp, results.single().layoutInput.style.letterSpacing)
         composeRule.runOnIdle {
@@ -226,6 +229,9 @@ class SettingsScreenTest {
 
     private fun setSlider(control: String, value: Float) {
         composeRule.onNodeWithContentDescription(control).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
+                // A slider already at the requested value may report no change.
+                val _ = setProgress(value)
+            }
     }
 }

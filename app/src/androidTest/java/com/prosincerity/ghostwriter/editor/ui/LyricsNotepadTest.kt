@@ -184,7 +184,7 @@ class LyricsNotepadTest {
     private fun textLayout(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         composeRule.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            it(results)
+            assertTrue(it(results))
         }
         return results.single()
     }

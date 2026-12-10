@@ -746,7 +746,7 @@ class EditorScreenTest {
             composeRule.onNodeWithTag("Waveform marker Hook").performSemanticsAction(
                 SemanticsActions.SetProgress,
             ) { setProgress ->
-                setProgress((originalPosition + 1_000L).toFloat())
+                assertTrue(setProgress((originalPosition + 1_000L).toFloat()))
             }
             composeRule.waitUntil(timeoutMillis = 5_000) {
                 ProjectStorage.loadMetadata(projectDir, projectTitle)

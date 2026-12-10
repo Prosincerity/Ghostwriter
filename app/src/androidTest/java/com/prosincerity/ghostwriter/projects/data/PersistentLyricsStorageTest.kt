@@ -42,8 +42,12 @@ class PersistentLyricsStorageTest {
     @After fun cleanup() {
         projects.forEach { ProjectStorage.deleteProject(context, it) }
         Settings.setPersistentLyricsFolder(context, originalFolder)
-        runCatching { context.contentResolver.releasePersistableUriPermission(tree,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+        val _ = runCatching {
+            context.contentResolver.releasePersistableUriPermission(
+                tree,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            )
+        }
         instrumentation.context.revokeUriPermission(tree,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         context.contentResolver.call(provider, "clear", scope, null)

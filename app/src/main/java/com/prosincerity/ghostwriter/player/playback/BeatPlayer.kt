@@ -498,7 +498,7 @@ class BeatPlayer(
         player = null
         prepared = false
         loadedFile = null
-        runCatching { previousPlayer?.release() }
+        val _ = runCatching { previousPlayer?.release() }
         onStateChanged()
     }
 

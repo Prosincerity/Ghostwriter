@@ -119,8 +119,10 @@ internal object PcmBeatDecoder {
                 return PcmBeat(output, sampleRate, channels, trimmedFrames)
             }
         } finally {
-            if (started) runCatching { codec?.stop() }
-            runCatching { codec?.release() }
+            if (started) {
+                val _ = runCatching { codec?.stop() }
+            }
+            val _ = runCatching { codec?.release() }
             extractor.release()
             if (!succeeded) output.delete()
         }

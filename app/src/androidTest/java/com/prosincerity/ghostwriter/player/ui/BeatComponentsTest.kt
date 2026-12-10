@@ -110,7 +110,9 @@ class BeatComponentsTest {
                     }
                     assertEquals(controls.left, groups.first().left, 1f)
                     assertEquals(controls.right, groups.last().right, 1f)
-                    groups.zipWithNext { left, right -> assertEquals(left.right, right.left, 1f) }
+                    for ((left, right) in groups.zipWithNext()) {
+                        assertEquals(left.right, right.left, 1f)
+                    }
 
                     val restart = composeRule.onNodeWithContentDescription("Play from start")
                         .fetchSemanticsNode().boundsInRoot
@@ -191,7 +193,7 @@ class BeatComponentsTest {
         composeRule.onNodeWithContentDescription("Mute").performClick()
         composeRule.runOnIdle { assertEquals(List(7) { HapticFeedbackType.ContextClick }, feedback) }
         composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo(player.volume, 0f..1f)))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0.5f)) }
         composeRule.runOnIdle { assertEquals(7, feedback.size) }
     }
 
@@ -642,7 +644,7 @@ class BeatComponentsTest {
         composeRule.onNode(
             hasProgressBarRangeInfo(ProgressBarRangeInfo(1f, 0f..1f)),
         ).performSemanticsAction(SemanticsActions.SetProgress) { setProgress ->
-            setProgress(0.35f)
+            assertTrue(setProgress(0.35f))
         }
         composeRule.runOnIdle { assertEquals(0.35f, beatPlayer.volume) }
 

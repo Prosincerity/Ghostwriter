@@ -374,7 +374,7 @@ class MainActivityTest {
             composeRule.onNodeWithText("Keep these lyrics").assertExists()
             val results = mutableListOf<TextLayoutResult>()
             composeRule.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                it(results)
+                assertTrue(it(results))
             }
             val style = results.single().layoutInput.style
             assertEquals(FontFamily.Default, style.fontFamily)
