@@ -1,12 +1,24 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
 import kotlinx.coroutines.ensureActive
+import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.io.FilterInputStream
 import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import kotlin.coroutines.coroutineContext
+
+internal const val DICTIONARY_FORMAT_VERSION = 3
+
+internal fun incompatibleDictionaryFormat(version: Int) =
+    "Dictionary format $version is incompatible. Download a format $DICTIONARY_FORMAT_VERSION dictionary."
+
+private val sqliteMagic = "SQLite format 3\u0000".toByteArray(Charsets.US_ASCII)
+private const val SQLITE_HEADER_BYTES = 100
+private const val SQLITE_USER_VERSION_OFFSET = 60
 
 /**
  * Copies an archive into staging on the caller's IO context and closes its streams.
@@ -35,7 +47,17 @@ internal suspend fun unpackDictionaryArchive(
             }
         }
         GZIPInputStream(counted).use { archive ->
+            coroutineContext.ensureActive()
+            // Reject incompatible versions before streaming the database into staging.
+            val header = ByteArray(SQLITE_HEADER_BYTES)
+            DataInputStream(archive).readFully(header)
+            if (!header.copyOf(sqliteMagic.size).contentEquals(sqliteMagic)) {
+                throw IOException("Dictionary archive does not contain a SQLite database")
+            }
+            val version = ByteBuffer.wrap(header).getInt(SQLITE_USER_VERSION_OFFSET)
+            if (version != DICTIONARY_FORMAT_VERSION) throw IOException(incompatibleDictionaryFormat(version))
             staging.outputStream().buffered().use { output ->
+                output.write(header)
                 val buffer = ByteArray(64 * 1024)
                 var lastReported = 0L
                 while (true) {

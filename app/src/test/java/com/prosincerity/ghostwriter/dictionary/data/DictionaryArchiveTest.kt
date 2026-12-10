@@ -17,6 +17,7 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.Random
 import java.security.MessageDigest
 import java.util.zip.GZIPOutputStream
@@ -83,7 +84,7 @@ class DictionaryArchiveTest {
 
     @Test
     fun outputOpenFailureStillClosesInput() {
-        val input = TrackedInput(gzip(byteArrayOf(1, 2, 3)))
+        val input = TrackedInput(gzip(sqlitePayload(100)))
         val staging = temporary.newFolder()
 
         assertThrows(FileNotFoundException::class.java) {
@@ -135,7 +136,34 @@ class DictionaryArchiveTest {
         }
     }
 
-    private fun randomPayload(): ByteArray = ByteArray(800_000).also { Random(42).nextBytes(it) }
+    @Test
+    fun rejectsIncompatibleFormatsBeforeStagingOrReadingTheFullArchive() {
+        for (version in listOf(0, 2, 4)) {
+            val bytes = gzip(sqlitePayload(800_000, version))
+            val input = TrackedInput(bytes)
+            val staging = temporary.root.resolve("dictionary.part")
+
+            val failure = assertThrows(IOException::class.java) {
+                runBlocking {
+                    unpackDictionaryArchive(DictionaryArchiveSource { input },
+                        asset(bytes.size.toLong(), sha256(bytes)), staging) { error("Reported download progress") }
+                }
+            }
+
+            assertTrue(failure.message.orEmpty().contains("format $version"))
+            assertTrue(input.closed)
+            assertFalse(staging.exists())
+            assertTrue(input.available() > bytes.size / 2)
+        }
+    }
+
+    private fun randomPayload() = sqlitePayload(800_000)
+
+    private fun sqlitePayload(size: Int, version: Int = 3): ByteArray = ByteArray(size).also {
+        Random(42).nextBytes(it)
+        "SQLite format 3\u0000".toByteArray().copyInto(it)
+        ByteBuffer.wrap(it).putInt(60, version)
+    }
 
     private fun gzip(payload: ByteArray): ByteArray = ByteArrayOutputStream().use { output ->
         GZIPOutputStream(output).use { it.write(payload) }
@@ -144,7 +172,7 @@ class DictionaryArchiveTest {
 
     @Test
     fun mismatchingHashIsRejectedEvenWhenSizeAndGzipAreValid() {
-        val bytes = gzip(byteArrayOf(1, 2, 3))
+        val bytes = gzip(sqlitePayload(100))
         val input = TrackedInput(bytes)
 
         val failure = assertThrows(IllegalStateException::class.java) {
@@ -159,13 +187,13 @@ class DictionaryArchiveTest {
 
     @Test
     fun verifiesTheWholeCompressedFileIncludingTrailingBytes() = runBlocking {
-        val bytes = gzip(byteArrayOf(1, 2, 3)) + byteArrayOf(4, 5, 6)
+        val bytes = gzip(sqlitePayload(100)) + byteArrayOf(4, 5, 6)
         val staging = temporary.newFile()
 
         unpackDictionaryArchive(DictionaryArchiveSource { ByteArrayInputStream(bytes) },
             asset(bytes.size.toLong(), sha256(bytes)), staging) {}
 
-        assertArrayEquals(byteArrayOf(1, 2, 3), staging.readBytes())
+        assertArrayEquals(sqlitePayload(100), staging.readBytes())
     }
 
     private fun sha256(bytes: ByteArray) = MessageDigest.getInstance("SHA-256")

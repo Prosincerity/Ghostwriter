@@ -123,7 +123,7 @@ class DictionaryInstallerInstrumentedTest {
     }
 
     @Test
-    fun matchingHashStillRequiresAValidDictionarySchema() = withDictionaryTestContext { context ->
+    fun matchingHashStillRequiresASqliteDatabase() = withDictionaryTestContext { context ->
         val bytes = ByteArrayOutputStream().use { output ->
             GZIPOutputStream(output).use { it.write("not a SQLite database".toByteArray()) }
             output.toByteArray()
@@ -132,7 +132,7 @@ class DictionaryInstallerInstrumentedTest {
 
         val failure = runCatching { runBlocking { installer.install("en", DictionarySource.WIKTIONARY) } }.exceptionOrNull()
 
-        assertTrue(failure is android.database.sqlite.SQLiteException)
+        assertTrue(failure is IOException)
         assertTrue(installer.availableLanguages().isEmpty())
     }
 

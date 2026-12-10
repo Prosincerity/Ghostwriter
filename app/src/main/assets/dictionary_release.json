@@ -1,47 +1,47 @@
 {
-  "tag": "kaikki-v20260920",
-  "releaseUrl": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/tag/kaikki-v20260920",
+  "tag": "kaikki-v20261030-r01",
+  "publishedAt": "2026-12-10T18:05:56Z",
   "languages": {
     "en": {
       "wiktionary": {
-        "file": "en_kaikki-v20260920.db.gz",
-        "sizeBytes": 8444921,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/en_kaikki-v20260920.db.gz",
-        "sha256": "50b712eaf08392c98e2f9841f3406379662918cbe32339cffb21790af8b1457c"
+        "file": "en_kaikki-v20261030.db.gz",
+        "sizeBytes": 8771858,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/en_kaikki-v20261030.db.gz",
+        "sha256": "07ff2d3bca76549aa56f37464bbd154864a23e680ff0049ff2d7d30616fc4d89"
       },
       "espeak": {
-        "file": "en_espeak_kaikki-v20260920.db.gz",
-        "sizeBytes": 44559066,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/en_espeak_kaikki-v20260920.db.gz",
-        "sha256": "95a9be0675defbca26df9d5b8697ba9bf61d0617f277e303f5ad290d7f52c574"
+        "file": "en_espeak_kaikki-v20261030.db.gz",
+        "sizeBytes": 44211327,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/en_espeak_kaikki-v20261030.db.gz",
+        "sha256": "226ef19bc31adff517cfdaabb726011761b47c368d0c407cb221be29ffe5f22a"
       }
     },
     "de": {
       "wiktionary": {
-        "file": "de_kaikki-v20260920.db.gz",
-        "sizeBytes": 47893013,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/de_kaikki-v20260920.db.gz",
-        "sha256": "e6bf0aa125b775dee74104e4fd5649aab4a3518dedf979353886dc77c3b40003"
+        "file": "de_kaikki-v20261030.db.gz",
+        "sizeBytes": 50385295,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/de_kaikki-v20261030.db.gz",
+        "sha256": "fb787fae01a9c1eaeb689e37b3c78f1fc111db29caa925acf37e9b632d4e0edb"
       },
       "espeak": {
-        "file": "de_espeak_kaikki-v20260920.db.gz",
-        "sizeBytes": 5688557,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/de_espeak_kaikki-v20260920.db.gz",
-        "sha256": "7a07f1998c6649de6cc7315e740c1c22054b027e1709a6294463ec91581474ef"
+        "file": "de_espeak_kaikki-v20261030.db.gz",
+        "sizeBytes": 5786777,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/de_espeak_kaikki-v20261030.db.gz",
+        "sha256": "4e773f0df5a96423712a87ec59b197b3964b3b359e8bcce97cd7af3c41a12858"
       }
     },
     "tr": {
       "wiktionary": {
-        "file": "tr_kaikki-v20260920.db.gz",
-        "sizeBytes": 1227264,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/tr_kaikki-v20260920.db.gz",
-        "sha256": "db9d465300a4e9a2cbf0cd0bc483bdd184bfb518f15f4e815dbd2af7c9debad3"
+        "file": "tr_kaikki-v20261030.db.gz",
+        "sizeBytes": 1274181,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/tr_kaikki-v20261030.db.gz",
+        "sha256": "18a56651b28a79d7d60a2b4a2186702e34ddd0b84fa284e710ffa19372ed2964"
       },
       "espeak": {
-        "file": "tr_espeak_kaikki-v20260920.db.gz",
-        "sizeBytes": 11720526,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/tr_espeak_kaikki-v20260920.db.gz",
-        "sha256": "8e72a8ba916d74bc171289bbc76377e3c334b90499d9c072b7468501b34cda78"
+        "file": "tr_espeak_kaikki-v20261030.db.gz",
+        "sizeBytes": 11868057,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/tr_espeak_kaikki-v20261030.db.gz",
+        "sha256": "288d80e1764c7f443a334fa2591d8912c0df9e391891e29d38146851c7b344f6"
       }
     }
   }

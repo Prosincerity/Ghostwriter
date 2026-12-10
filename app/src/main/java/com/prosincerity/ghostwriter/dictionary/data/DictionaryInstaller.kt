@@ -33,6 +33,7 @@ internal enum class DictionarySource(val fileName: String, val pronunciationSour
 /** Validated release metadata, loaded locally while editing. */
 internal class DictionaryRelease private constructor(
     val tag: String,
+    val publishedAt: String,
     val languages: Map<String, DictionaryLanguage>,
 ) {
     companion object {
@@ -52,7 +53,15 @@ internal class DictionaryRelease private constructor(
                 val pair = source.getJSONObject(code)
                 DictionaryLanguage(asset(pair.getJSONObject("wiktionary"), tag), asset(pair.getJSONObject("espeak"), tag))
             }
-            return DictionaryRelease(tag, languages)
+            return DictionaryRelease(tag, publishedAt(json.getString("publishedAt")), languages)
+        }
+
+        // GitHub dates have fixed width, UTC and whole seconds, so lexical order is chronological.
+        fun publishedAt(value: String): String {
+            require(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z").matches(value)) {
+                "Invalid dictionary release publication date"
+            }
+            return value
         }
 
         private fun asset(json: JSONObject, tag: String): DictionaryAsset {
@@ -68,7 +77,7 @@ internal class DictionaryRelease private constructor(
         }
     }
 
-    fun toJson(): JSONObject = JSONObject().put("tag", tag).put("languages", JSONObject().also { result ->
+    fun toJson(): JSONObject = JSONObject().put("tag", tag).put("publishedAt", publishedAt).put("languages", JSONObject().also { result ->
         languages.forEach { (language, pair) ->
             result.put(language, JSONObject().also { sources ->
                 DictionarySource.entries.forEach { source ->
@@ -210,9 +219,7 @@ internal class DictionaryInstaller(
                 openValidated(staging).close()
                 coroutineContext.ensureActive()
                 val installed = File(versionDir, dictionarySource.fileName)
-                if (installed.isFile) {
-                    if (isUsableDatabase(installed)) return@withLock installed
-                }
+                if (isUsableDatabase(installed)) return@withLock installed
                 check(staging.renameTo(installed)) { "Cannot activate downloaded dictionary" }
                 onProgress(DictionaryDownloadProgress(asset.sizeBytes, asset.sizeBytes))
                 installed
@@ -233,9 +240,7 @@ internal class DictionaryInstaller(
         }
         try {
             val version = database.version // PRAGMA user_version, independent of app storage.
-            if (version != 3) throw SQLiteException(
-                "Dictionary format $version is incompatible. Download a format 3 dictionary.",
-            )
+            if (version != DICTIONARY_FORMAT_VERSION) throw SQLiteException(incompatibleDictionaryFormat(version))
             database.rawQuery(
                 "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary LIMIT 1", null,
             ).use { it.moveToFirst() }

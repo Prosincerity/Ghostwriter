@@ -17,6 +17,7 @@ internal class DictionaryReleaseCatalog(
     @Volatile
     var release: DictionaryRelease = try {
         DictionaryRelease.parse(JSONObject(cache.readText()))
+            .takeIf { it.publishedAt >= bundledRelease.publishedAt } ?: bundledRelease
     } catch (_: Exception) {
         bundledRelease
     }
@@ -24,6 +25,9 @@ internal class DictionaryReleaseCatalog(
 
     suspend fun refresh(): DictionaryRelease = withContext(Dispatchers.IO) {
         val metadata = JSONObject(readText(LATEST_URL, 2 * 1024 * 1024))
+        require(DictionaryRelease.publishedAt(metadata.getString("published_at")) >= release.publishedAt) {
+            "GitHub is serving an older dictionary release. Using the saved release."
+        }
         val checksums = readText(checksumUrl(metadata), 256 * 1024)
         val latest = fromGithub(metadata, checksums)
         coroutineContext.ensureActive()
@@ -106,7 +110,8 @@ internal class DictionaryReleaseCatalog(
                 }
                 languages.put(language, pair)
             }
-            return DictionaryRelease.parse(JSONObject().put("tag", tag).put("languages", languages))
+            return DictionaryRelease.parse(JSONObject().put("tag", tag)
+                .put("publishedAt", metadata.getString("published_at")).put("languages", languages))
         }
 
         private fun parseChecksums(text: String): Map<String, String> = buildMap {

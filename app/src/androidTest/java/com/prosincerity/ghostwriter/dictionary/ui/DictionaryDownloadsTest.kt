@@ -48,6 +48,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlin.random.Random
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -207,10 +208,7 @@ class DictionaryDownloadsTest {
     @Test
     fun failedDownloadCanBeRetriedAndMarksInstalledSource() = withDictionaryTestContext { context ->
         val valid = dictionaryArchive(context, listOf("word" to "/wɜːd/"))
-        val invalid = ByteArrayOutputStream().use { output ->
-            GZIPOutputStream(output).use { it.write("not a database".toByteArray()) }
-            output.toByteArray()
-        }
+        val invalid = dictionaryArchive(context, listOf("other" to "/ʌðə/"))
         val archive = AtomicReference(invalid)
         val installer = dictionaryTestInstaller(context, valid, source = DictionaryArchiveSource {
             ByteArrayInputStream(archive.get())
@@ -244,13 +242,17 @@ class DictionaryDownloadsTest {
     fun cancelAfterProgress_restoresControlsWithoutInstalling() = checkDownloadCancellation(afterProgress = true)
 
     private fun checkDownloadCancellation(afterProgress: Boolean) = withDictionaryTestContext { context ->
+        val dictionary = dictionaryArchive(context, listOf("word" to "/wɜːd/"))
         val archive = if (afterProgress) {
             ByteArrayOutputStream().use { output ->
-                GZIPOutputStream(output).use { it.write(Random(7).nextBytes(500_000)) }
+                GZIPOutputStream(output).use { gzip ->
+                    GZIPInputStream(dictionary.inputStream()).use { it.copyTo(gzip) }
+                    gzip.write(Random(7).nextBytes(500_000))
+                }
                 output.toByteArray()
             }
         } else {
-            dictionaryArchive(context, listOf("word" to "/wɜːd/"))
+            dictionary
         }
         val started = CountDownLatch(1)
         val beginReading = CountDownLatch(1)

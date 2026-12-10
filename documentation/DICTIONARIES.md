@@ -28,10 +28,11 @@ from that release's `SHA256SUMS`. Validated metadata is cached locally; a failed
 check retains the saved release and installed dictionaries. Editing and search
 never check GitHub. Archive downloads and updates start only when selected.
 
-[`dictionary_release.json`](../app/src/main/assets/dictionary_release.json)
-supplies a known release, URLs, sizes, and SHA-256 hashes before the first
-successful check. Publishing a newer dictionary release does not require
-changing this fallback or releasing a new app version.
+[`dictionary_release.json` pins `kaikki-v20261030-r01` so downloads have a known
+format-3 release before the first successful check. The app ignores metadata
+cached by older builds and rejects a GitHub release published before the
+currently selected release. Newer compatible releases can be discovered
+without an app update.
 
 Publish the six `.db.gz` assets and `SHA256SUMS` in a stable release marked
 latest on GitHub. The supported names are `<lang>_<version>.db.gz` and
@@ -41,12 +42,13 @@ Every archive must have one checksum. Missing or ambiguous assets, invalid
 checksums, or conflicts with GitHub asset digests reject the release metadata.
 
 `DictionaryInstaller.kt` streams decompressed data into versioned app-private
-storage. It verifies the entire compressed archive's SHA-256 and size, then
-requires SQLite `PRAGMA user_version = 3` and checks the dictionary columns
+storage. It checks the SQLite header at the start of the download to reject
+incompatible formats before writing a staged database. It verifies the full
+archive's SHA-256 and size, then requires `PRAGMA user_version = 3` and checks the dictionary columns
 before activating it. Reads and fallback discovery apply the same check. A
 regenerated archive can replace an incompatible installation at the same path.
 Publish a fresh release tag for each rebuild of an upstream snapshot.
-Failed or cancelled installs remove staging files and retain usable older data.
+Failed or cancelled installs remove staging files and retain usable format-3 data.
 The downloads screen offers an update when an older release is available
 offline but the selected latest release is missing. Failed updates retain that action
 and the older database until a retry succeeds.

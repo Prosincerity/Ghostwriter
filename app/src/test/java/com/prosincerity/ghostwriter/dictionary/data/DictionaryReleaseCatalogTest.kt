@@ -119,6 +119,27 @@ class DictionaryReleaseCatalogTest {
         assertEquals("v2", catalog.refresh().tag)
     }
 
+    @Test fun legacyMetadataCannotOverrideTheBundledRelease() {
+        val cache = temporary.newFile()
+        cache.writeText(release("old").toJson().apply { remove("publishedAt") }.toString())
+        val catalog = DictionaryReleaseCatalog(cache, release("v1"), DictionaryArchiveSource { url ->
+            assertEquals(DictionaryReleaseCatalog.LATEST_URL, url)
+            ByteArrayInputStream(metadata("old").put("published_at", "2026-09-20T00:00:00Z").toString().toByteArray())
+        })
+        assertEquals("v1", catalog.release.tag)
+
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { catalog.refresh() } }
+        assertEquals("v1", catalog.release.tag)
+    }
+
+    @Test fun cacheOlderThanTheBundledReleaseIsIgnored() {
+        val cache = temporary.newFile()
+        cache.writeText(release("old").toJson().put("publishedAt", "2026-09-20T00:00:00Z").toString())
+        val catalog = DictionaryReleaseCatalog(cache, release("v1"), DictionaryArchiveSource { error("Offline") })
+
+        assertEquals("v1", catalog.release.tag)
+    }
+
     @Test fun corruptCacheUsesBundledMetadataAndOversizedRemoteMetadataIsRejected() {
         val cache = temporary.newFile().apply { writeText("broken") }
         val catalog = DictionaryReleaseCatalog(cache, release("v1"), DictionaryArchiveSource {
@@ -144,7 +165,8 @@ class DictionaryReleaseCatalogTest {
         }
         assets.put(JSONObject().put("name", "SHA256SUMS")
             .put("browser_download_url", "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/$tag/SHA256SUMS"))
-        return JSONObject().put("tag_name", tag).put("draft", false).put("prerelease", false).put("assets", assets)
+        return JSONObject().put("tag_name", tag).put("draft", false).put("prerelease", false)
+            .put("published_at", "2026-12-10T18:05:56Z").put("assets", assets)
     }
 
     private fun checksums(tag: String) = listOf("en", "de", "tr").flatMap { language ->

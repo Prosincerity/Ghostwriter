@@ -133,7 +133,8 @@ class DictionaryReleaseTest {
             }
             languages.put(language, sources)
         }
-        return JSONObject().put("tag", "test-v1.2_3").put("languages", languages)
+        return JSONObject().put("tag", "test-v1.2_3").put("publishedAt", "2026-12-10T18:05:56Z")
+            .put("languages", languages)
     }
 
     private val releaseUrl = "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/test-v1.2_3"
