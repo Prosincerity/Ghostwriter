@@ -54,7 +54,8 @@ symbols in `ipa_jni.c`. Update both sides and the rule together after a package 
 The bridge generates IPA from a UTF-8 word using a supported voice.
 It does not synthesize audio or expose a TTS service.
 Unsupported languages and invalid input return no IPA; lookup can still use installed pronunciations
-if the engine fails. A query with no stored IPA reports the generation error.
+if the engine fails. The query word needs a Wiktionary pronunciation to use
+local generation.
 
 See [Pronunciation lookup](DICTIONARIES.md#pronunciation-lookup) for generation
 precedence and [Testing](TESTING.md) for device verification.

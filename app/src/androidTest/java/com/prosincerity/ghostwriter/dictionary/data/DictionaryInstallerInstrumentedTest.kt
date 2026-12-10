@@ -145,7 +145,7 @@ class DictionaryInstallerInstrumentedTest {
             for (failure in listOf(IOException("missing data"), UnsatisfiedLinkError("missing engine"))) {
                 val lookup = DictionaryPronunciations(installer) { _, _ -> throw failure }
                 assertEquals(listOf("/wɜːd/"), lookup.lookup("word", "en")?.ipa)
-                assertEquals(failure.javaClass, runCatching { lookup.lookup("absent", "en") }.exceptionOrNull()?.javaClass)
+                assertNull(lookup.lookup("absent", "en"))
             }
             val cancel = CancellationException("cancelled")
             val lookup = DictionaryPronunciations(installer) { _, _ -> throw cancel }
@@ -170,9 +170,8 @@ class DictionaryInstallerInstrumentedTest {
         })
 
         assertTrue(installer.availableLanguages().isEmpty())
-        val generated = listOf("ˈfallback")
-        assertEquals(generated, runBlocking { pronunciations.lookup("absent", "en") }?.ipa)
-        assertEquals(1, generatedCalls)
+        assertNull(runBlocking { pronunciations.lookup("absent", "en") })
+        assertEquals(0, generatedCalls)
         runBlocking { installer.install("en", DictionarySource.ESPEAK) }
         assertEquals(listOf("en"), installer.availableLanguages())
         assertNull(installer.installedDatabase("en", DictionarySource.WIKTIONARY))
@@ -190,16 +189,16 @@ class DictionaryInstallerInstrumentedTest {
             listOf("/fɔlbæk/"),
             lookup(installer, "fallback", "en")?.ipa,
         )
-        assertEquals(PronunciationSource.WIKTIONARY, runBlocking { pronunciations.lookup("hammer", "en") }?.source)
-        assertEquals(PronunciationSource.ESPEAK_DATABASE, runBlocking { pronunciations.lookup("fallback", "en") }?.source)
-        assertNull(runBlocking { pronunciations.lookup("d’accord", "en") })
-        assertEquals(3, generatedCalls)
-        assertNull(runBlocking { pronunciations.lookup("two words", "en") })
-        assertNull(runBlocking { pronunciations.lookup("x", "en") })
-        assertEquals(3, generatedCalls)
-        assertEquals(generated, runBlocking { pronunciations.lookup("absent", "en") }?.ipa)
-        assertEquals(4, generatedCalls)
-        assertNull(lookup(installer, "absent", "en"))
+        val withWiktionary = runBlocking { pronunciations.lookup("hammer", "en") }
+        assertEquals(PronunciationSource.WIKTIONARY, withWiktionary?.source)
+        assertEquals(PronunciationSource.ESPEAK_GENERATED, withWiktionary?.variants?.last()?.source)
+        val espeakOnly = runBlocking { pronunciations.lookup("fallback", "en") }
+        assertEquals(listOf(PronunciationSource.ESPEAK_DATABASE), espeakOnly?.variants?.map { it.source })
+        assertEquals(listOf("/fɔlbæk/"), espeakOnly?.ipa)
+        for (input in listOf("d’accord", "two words", "x", "absent")) {
+            assertNull(runBlocking { pronunciations.lookup(input, "en") })
+        }
+        assertEquals(1, generatedCalls)
         downloadsAllowed = false
         runBlocking { installer.install("en", DictionarySource.WIKTIONARY) }
         assertEquals(PronunciationSource.WIKTIONARY, lookup(installer, "hammer", "en")?.source)

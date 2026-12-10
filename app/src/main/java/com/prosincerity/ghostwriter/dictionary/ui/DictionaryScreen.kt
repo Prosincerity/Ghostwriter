@@ -256,7 +256,7 @@ internal fun DictionaryScreen(
                         item { Text(message, color = MaterialTheme.colorScheme.error) }
                     }
                     result?.let { found ->
-                        item {
+                        if (found.pronunciation != null || found.inputHint == null) item {
                             Text(
                                 "Pronunciation",
                                 style = MaterialTheme.typography.titleMedium,
@@ -286,14 +286,17 @@ internal fun DictionaryScreen(
                                 }
                             }
                         }
-                        item {
+                        found.inputHint?.let { hint ->
+                            item { Text(hint, style = MaterialTheme.typography.bodyMedium) }
+                        }
+                        if (found.inputHint == null) item {
                             Text(
                                 "Matches (${found.matches.size})",
                                 style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(top = 12.dp),
                             )
                         }
-                        if (found.matches.isEmpty()) {
+                        if (found.matches.isEmpty() && found.inputHint == null) {
                             item {
                                 Text(
                                     "No matches in installed dictionaries",

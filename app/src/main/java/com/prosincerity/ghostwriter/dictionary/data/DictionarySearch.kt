@@ -23,6 +23,7 @@ internal data class DictionarySearchResult(
     val pronunciation: PronunciationResult?,
     val matches: List<DictionaryMatch>,
     val hasNext: Boolean = false,
+    val inputHint: String? = null,
 )
 
 /** Reads the producer's existing indexes; no database is modified. */

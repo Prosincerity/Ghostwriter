@@ -38,21 +38,23 @@ internal class DictionaryPronunciations(
                     }
                 }
             }
-            coroutineContext.ensureActive()
-            try {
-                generator.ipa(normalized, language)?.let { ipa ->
-                    val keys = IpaSearchKeys.fromIpa(ipa, language, espeak = true,
-                        reference = generator.boundaries(normalized, language))
-                    add(DictionaryMatch(normalized, ipa, PronunciationSource.ESPEAK_GENERATED, keys = keys))
+            if (firstOrNull()?.source == PronunciationSource.WIKTIONARY) {
+                coroutineContext.ensureActive()
+                try {
+                    generator.ipa(normalized, language)?.let { ipa ->
+                        val keys = IpaSearchKeys.fromIpa(ipa, language, espeak = true,
+                            reference = generator.boundaries(normalized, language))
+                        if (none { it.ipa == ipa && it.keys == keys }) {
+                            add(DictionaryMatch(normalized, ipa, PronunciationSource.ESPEAK_GENERATED, keys = keys))
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w("DictionaryPronunciations", "Using installed pronunciations after generation failed", failure)
+                } catch (failure: UnsatisfiedLinkError) {
+                    Log.w("DictionaryPronunciations", "Using installed pronunciations because eSpeak is unavailable", failure)
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (failure: Exception) {
-                if (isEmpty()) throw failure
-                Log.w("DictionaryPronunciations", "Using installed pronunciations after generation failed", failure)
-            } catch (failure: UnsatisfiedLinkError) {
-                if (isEmpty()) throw failure
-                Log.w("DictionaryPronunciations", "Using installed pronunciations because eSpeak is unavailable", failure)
             }
         }
         variants.firstOrNull()?.let { PronunciationResult(variants.map { it.ipa }.distinct(), it.source, variants) }

@@ -97,7 +97,7 @@ class DoubleRhymeSearchTest {
     )
     private val phrase = listOf(
         row("bleibe", "/ˈblaɪbə/"), row("Straße", "/ˈʃtʁaːsə/"), row("Keine", "/ˈkaɪnə/"),
-        row("Frage", "/ˈfʁaːɡə/"), row("Geisel", "/ˈɡaɪzl̩/"), row("nehmen", "/ˈneːmən/"),
+        row("Frage", "/ˈfʁaːɡə/"), row("Geisel", "/ˈɡaɪzl̩/"), row("nahme", "nˈɑːmə"),
         row("Geiselnahme", "/ˈɡaɪzl̩ˌnaːmə/"), row("Seife", "/ˈzaɪfə/"), row("Seifen", "/ˈzaɪfn̩/"),
         row("Blase", "/ˈblaːzə/"), row("Seifenblase", "/ˈzaɪfn̩ˌblaːzə/"), row("Seite", "/ˈzaɪtə/"),
         row("Seiten", "/ˈzaɪtn̩/"), row("Seitenstraße", "/ˈzaɪtn̩ˌʃtʁaːsə/"),
@@ -111,7 +111,7 @@ class DoubleRhymeSearchTest {
     }
 
     @Test fun phraseFindsCompoundsBeforeNonrepeatingFreePairs() = runBlocking {
-        val result = DictionarySearch(Fixture(phrase, generated = mapOf("nahme" to listOf("nˈɑːmə"))))
+        val result = DictionarySearch(Fixture(phrase))
             .search("bleibe Straße", "de", DictionarySearchMode.DOUBLE_RHYME)
         assertEquals(setOf("Seitenstraße", "Geiselnahme", "Seifenblase", "Keine + Frage"), result.matches.map { it.word }.toSet())
         assertTrue(result.matches.take(3).all { !it.word.contains(" + ") })
@@ -142,6 +142,18 @@ class DoubleRhymeSearchTest {
         assertTrue(pages.flatMap { it.matches }.all { it.source == PronunciationSource.WIKTIONARY })
     }
 
+    @Test fun returnsWholeWordIpaWhenNoCompoundSplitIsAvailable() = runBlocking {
+        val rows = listOf(row("polizei", "[poliˈt͡saɪ̯]"), row("skateboard", "/ˈskɛɪ̯tˌbɔʁt/"),
+            row("skate", "[ˈskeːtə]"))
+        val search = DictionarySearch(Fixture(rows))
+        for (word in rows.take(2)) {
+            val result = search.search(word.word, "de", DictionarySearchMode.DOUBLE_RHYME)
+            assertEquals(listOf(word.ipa), result.pronunciation?.ipa)
+            assertNotNull(result.inputHint)
+            assertTrue(result.matches.isEmpty())
+        }
+    }
+
     @Test fun rejectsUnsplittableAndMalformedInputsAndMissingPronunciations() = runBlocking {
         val search = DictionarySearch(Fixture(street))
         for (input in listOf("Straße", "Hinterziehung", "one two three", "fehlend Straße", "")) {
@@ -151,13 +163,11 @@ class DoubleRhymeSearchTest {
 
     internal class Fixture(
         private val wiki: List<DictionaryMatch>, private val espeak: List<DictionaryMatch> = emptyList(),
-        private val generated: Map<String, List<String>> = emptyMap(),
     ) : DictionarySearchData {
         override val languages = setOf("de")
         override suspend fun lookup(word: String, language: String): PronunciationResult? =
             wiki.filter { it.word.equals(word, ignoreCase = true) }.map { it.ipa }.takeIf { it.isNotEmpty() }
                 ?.let { PronunciationResult(it, PronunciationSource.WIKTIONARY) }
-                ?: generated[word]?.let { PronunciationResult(it, PronunciationSource.ESPEAK_GENERATED) }
         override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
             scan(DictionarySearchRows { sql, args, onRow ->
                 val rows = if (source == DictionarySource.WIKTIONARY) wiki else espeak

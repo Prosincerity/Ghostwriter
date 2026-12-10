@@ -74,6 +74,31 @@ class DictionaryScreenTest {
     }
 
     @Test
+    fun doubleRhymeShowsAvailableIpaAndInputGuidance() {
+        val hint = "Double rhyme needs two parts."
+        composeRule.setContent {
+            GhostwriterTheme {
+                DictionaryScreen(onBack = {}, onOpenDownloads = {}, installedLanguages = listOf("de"),
+                    search = { _, _, mode, _ ->
+                        assertEquals(DictionarySearchMode.DOUBLE_RHYME, mode)
+                        DictionarySearchResult(
+                            PronunciationResult(listOf("[poliˈt͡saɪ̯]"), PronunciationSource.WIKTIONARY),
+                            emptyList(),
+                            inputHint = hint,
+                        )
+                    })
+            }
+        }
+        composeRule.onNodeWithText("Mode: Rhyme").performClick()
+        composeRule.onNodeWithText("Double rhyme").performClick()
+        composeRule.onNodeWithText("Compound or two words").performTextInput("polizei")
+        composeRule.onNodeWithText("Search").performClick()
+        composeRule.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("IPA: [poliˈt͡saɪ̯]").assertExists()
+        composeRule.onNodeWithText("No IPA found for this word").assertDoesNotExist()
+    }
+
+    @Test
     fun selectorsShareOneRowAndSearchButtonStaysCompact() {
         composeRule.setContent {
             GhostwriterTheme {

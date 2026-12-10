@@ -11,32 +11,26 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
     suspend fun search(input: String, page: Int): DictionarySearchResult {
         val lexicon = DictionaryLexicon(data, "de")
         val tokens = input.split(Regex("\\s+")).filter(String::isNotEmpty)
+        suspend fun incomplete(hint: String) = DictionarySearchResult(
+            tokens.singleOrNull()?.let { data.lookup(it, "de") }, emptyList(), inputHint = hint,
+        )
         val anchors = when (tokens.size) {
             1 -> {
                 lexicon.prepare(tokens)
                 val parts = lexicon.decompound(input)
-                if (parts.size < 2) return DictionarySearchResult(null, emptyList())
+                if (parts.size < 2) return incomplete(
+                    "Double rhyme needs two parts. Try entering two words or a compound the dictionary can split.",
+                )
                 listOf(parts.dropLast(1).joinToString("") { it.surface }, parts.last().surface)
             }
             2 -> tokens
-            else -> return DictionarySearchResult(null, emptyList())
+            else -> return incomplete("Enter a compound or exactly two words for Double rhyme.")
         }
-        val pronunciations = mutableMapOf<String, PronunciationResult?>()
-        suspend fun componentPronunciation(word: String): PronunciationResult? {
-            val key = GermanDecompounder.key(word)
-            if (key !in pronunciations) {
-                lexicon.load(listOf(word))
-                val attested = lexicon.entries(word)
-                val first = attested.firstOrNull()
-                pronunciations[key] = if (first != null) {
-                    PronunciationResult(attested.map { it.ipa }.distinct(), first.source, attested)
-                } else data.lookup(word, "de")
-            }
-            return pronunciations[key]
-        }
-        val leftIpa = data.lookup(anchors[0], "de") ?: return DictionarySearchResult(null, emptyList())
+        val leftIpa = data.lookup(anchors[0], "de")
+            ?: return incomplete("No dictionary pronunciation for “${anchors[0]}”. Try another word for that part.")
         val rightIpa = if (anchors[1] == anchors[0]) leftIpa else
-            data.lookup(anchors[1], "de") ?: return DictionarySearchResult(null, emptyList())
+            data.lookup(anchors[1], "de")
+                ?: return incomplete("No dictionary pronunciation for “${anchors[1]}”. Try another word for that part.")
         fun forms(anchor: PronunciationResult) = anchor.variants.map { it.ipa to it.source }.distinct()
             .ifEmpty { anchor.ipa.map { it to anchor.source } }
         val rightForms = forms(rightIpa)
@@ -83,10 +77,9 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             if (parts.size < 2) continue
             val surfaces = listOf(parts.dropLast(1).joinToString("") { it.surface }, parts.last().surface)
             if (identity(surfaces)) continue
-            val first = componentPronunciation(surfaces[0]) ?: continue
-            val second = componentPronunciation(surfaces[1]) ?: continue
-            val leftScore = profiles(first).mapNotNull(leftMatcher::distance).minOrNull() ?: continue
-            val rightScore = profiles(second).mapNotNull(rightMatcher::distance).minOrNull() ?: continue
+            lexicon.load(surfaces)
+            val leftScore = lexicon.entries(surfaces[0]).bestScore(leftMatcher) ?: continue
+            val rightScore = lexicon.entries(surfaces[1]).bestScore(rightMatcher) ?: continue
             attested += leftScore + rightScore to compound.copy(components = surfaces)
         }
         attested.sortedWith(compareBy<Pair<Int, DictionaryMatch>> { it.first }
@@ -128,6 +121,9 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
         }
         return pageResult()
     }
+
+    private fun List<DictionaryMatch>.bestScore(matcher: DoubleRhymePhonetics.Matcher): Int? =
+        mapNotNull { it.keys?.let(DoubleRhymePhonetics::normalized)?.let(matcher::distance) }.minOrNull()
 
     private suspend fun collect(
         matcher: DoubleRhymePhonetics.Matcher,

@@ -98,7 +98,7 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
-    fun germanDoubleRhymesUseRealIndexesAndGenerateBoundHeadIpa() = withDictionaryTestContext { context ->
+    fun germanDoubleRhymesUseRealIndexesAndRequireStoredComponentIpa() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
         database(File(version, "wiktionary.db"), listOf(
@@ -110,14 +110,16 @@ class DictionarySearchInstrumentedTest {
             germanRow("seifenblase", "/ˈzaɪ̯fn̩ˌblaːzə/"), germanRow("Seite", "/ˈzaɪ̯tə/"),
             germanRow("Seiten", "/ˈzaɪ̯tn̩/"), germanRow("seitenstraße", "/ˈzaɪ̯tn̩ˌʃtʁaːsə/"),
         ))
-        // Native eSpeak keeps its data path for the process lifetime. The dictionary
-        // fixture is temporary, so use the stable app context for bundled engine data.
-        val pronunciations = DictionaryPronunciations(installer,
-            EspeakIpa(InstrumentationRegistry.getInstrumentation().targetContext))
-        val boundHead = runBlocking { pronunciations.lookup("nahme", "de") }
-        assertTrue("Bound head pronunciation: $boundHead", boundHead?.ipa.orEmpty().any {
-            com.prosincerity.ghostwriter.dictionary.domain.DoubleRhymePhonetics.distance(listOf("/ˈʃtʁaːsə/"), it) != null
-        })
+        val pronunciations = DictionaryPronunciations(installer) { _, _ -> null }
+        val withoutHead = runBlocking {
+            DictionarySearch(installer, pronunciations).search("bleibe Straße", "de", DictionarySearchMode.DOUBLE_RHYME)
+        }
+        assertFalse(withoutHead.matches.any { it.word == "geiselnahme" })
+        SQLiteDatabase.openDatabase(File(version, "wiktionary.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            val head = germanRow("nahme", "nˈɑːmə")
+            it.execSQL("INSERT INTO dictionary VALUES (?, ?, ?, ?)",
+                arrayOf(head.word, head.ipa, head.reversed, head.assonance))
+        }
         val result = runBlocking {
             DictionarySearch(installer, pronunciations).search("bleibe Straße", "de", DictionarySearchMode.DOUBLE_RHYME)
         }
@@ -455,17 +457,10 @@ class DictionarySearchInstrumentedTest {
         val escapeCharacter = runBlocking { search.search("a!", "en", DictionarySearchMode.WORD_PREFIX) }
         assertTrue(escapeCharacter.matches.isEmpty())
 
-        val realFallback = DictionaryPronunciations(
-            installer,
-            EspeakIpa(InstrumentationRegistry.getInstrumentation().targetContext),
-        )
-        val generated = runBlocking { realFallback.lookup("ghostwriter", "en") }
-        assertEquals(PronunciationSource.ESPEAK_GENERATED, generated?.source)
-        assertEquals(listOf("ɡˈəʊstɹaɪtə"), generated?.ipa)
-
         val file = File(installer.appContext.filesDir, "dictionaries/en/${installer.release.tag}/wiktionary.db")
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
             listOf(
+                "ghostwriter" to "/ˈɡoʊstɹaɪtɚ/",
                 "acrobat" to "/ˈækrəbæt/",
                 "action" to "/ˈækʃən/",
                 "information" to "/ˌɪnfəˈmeɪʃən/",
@@ -475,6 +470,15 @@ class DictionarySearchInstrumentedTest {
                     arrayOf(word, ipa, keys.reversed, keys.assonance))
             }
         }
+        val nativeLookup = DictionaryPronunciations(
+            installer, EspeakIpa(InstrumentationRegistry.getInstrumentation().targetContext),
+        )
+        val found = runBlocking { nativeLookup.lookup("ghostwriter", "en") }!!
+        assertEquals(listOf(PronunciationSource.WIKTIONARY, PronunciationSource.ESPEAK_GENERATED),
+            found.variants.map { it.source })
+        assertEquals("ɡˈəʊstɹaɪtə", found.variants.last().ipa)
+        assertTrue(found.variants.last().keys != null)
+
         val batEnding = runBlocking { search.search("bat", "en", DictionarySearchMode.WORD_SUFFIX) }
         assertEquals(listOf("acrobat"), batEnding.matches.map { it.word })
         val actionEnding = runBlocking { search.search("action", "en", DictionarySearchMode.WORD_SUFFIX) }
