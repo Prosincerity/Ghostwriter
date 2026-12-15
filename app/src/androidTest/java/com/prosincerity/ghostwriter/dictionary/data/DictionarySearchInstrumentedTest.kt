@@ -280,6 +280,24 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun germanRhymeSearchMatchesConsonantAndVowelFormsOfFinalR() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Klavier", "[klaˈviːɐ̯]"), germanRow("Papier", "[paˈpiːɐ̯]"),
+            germanRow("Elixier", "/elɪkˈsiːr/"), germanRow("Niere", "/ˈniːʁə/"),
+        ))
+        database(File(version, "espeak.db"), listOf(
+            germanRow("Manier", "manˈiːɾ"), germanRow("Heer", "hˈeːɾ"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Klavier", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(setOf("papier", "elixier", "manier"), rhymes.matches.map { it.word }.toSet())
+    }
+
+    @Test
     fun shortGermanSuffixesUseAllInputPhonemes() = withDictionaryFixture { installer ->
         val version = File(installer.appContext.filesDir, "dictionaries/de/${installer.release.tag}")
         version.mkdirs()

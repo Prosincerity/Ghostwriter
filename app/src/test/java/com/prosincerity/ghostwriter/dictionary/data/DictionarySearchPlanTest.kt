@@ -51,6 +51,16 @@ class DictionarySearchPlanTest {
     }
 
     @Test
+    fun germanRhymeMatchesFinalRAfterAStressedLongVowel() {
+        val indexedKeys = setOf("r iː", "ɾ iː", "ʁ iː", "ʀ iː", "ɐ̯ iː", "iːɐ̯")
+        for (ipa in listOf("/klaˈviːr/", "klaˈviːɾ", "[klaˈviːɐ̯]", "[klaˈviː.ɐ̯]")) {
+            val plan = plan(DictionarySearchMode.RHYME, ipa)
+
+            assertEquals(ipa, indexedKeys, plan.prefixes.map { it.value }.toSet())
+        }
+    }
+
+    @Test
     fun multiVowelSuffixStagesKeepAtLeastTwoVowels() {
         val plan = plan(DictionarySearchMode.WORD_SUFFIX, "/ˈkatɪŋab/")
 

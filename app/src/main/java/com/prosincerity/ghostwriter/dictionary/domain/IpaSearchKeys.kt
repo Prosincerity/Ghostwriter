@@ -8,6 +8,8 @@ import java.text.Normalizer
  */
 internal object IpaSearchKeys {
     private val germanDiphthongs = words("aɪ aʊ ɔʏ oʏ ʊɪ")
+    private const val VOCALIZED_R = "ɐ̯"
+    private val germanFinalR = words("r ɾ ʁ ʀ $VOCALIZED_R")
     private val vowels = mapOf(
         "en" to words("a e i o u y æ ɑ ɒ ɔ ə ɛ ɚ ɘ ɜ ɝ ɞ ɤ ɨ ɪ ɯ ɵ ʉ ʊ ʌ ʏ ø œ ɐ ᵊ ᵻ ᵿ aɪ aʊ eɪ oʊ ɔɪ əʊ ɪə eə ʊə"),
         "de" to (words("a e i o u y æ ɑ ɒ ɔ ə ɛ ɐ ɘ ɜ ɝ ɚ ɤ ɨ ɪ ɯ ɶ ɵ ʉ ʊ ʌ ʏ ø œ ᵊ") + germanDiphthongs),
@@ -152,14 +154,28 @@ internal object IpaSearchKeys {
                 // Search both indexed spellings of the complete diphthong.
                 return listOf(listOf(diphthong), listOf("${diphthong}̯"))
             }
+            val longVowel = germanLongVowelBeforeR(rime)
+            if (longVowel != null) {
+                return germanFinalR.map { listOf(longVowel, it) } + listOf(listOf(longVowel + VOCALIZED_R))
+            }
         }
         return if (matchMinimum(keys, language).accepts(rime, language)) listOf(rime) else emptyList()
     }
 
-    fun isGermanDiphthongRime(rime: List<String>): Boolean = germanDiphthong(rime) != null
+    fun isShortGermanRime(rime: List<String>): Boolean =
+        germanDiphthong(rime) != null || germanLongVowelBeforeR(rime) != null
 
     private fun germanDiphthong(rime: List<String>): String? =
         rime.singleOrNull()?.removeSuffix("̯")?.takeIf { it in germanDiphthongs }
+
+    private fun germanLongVowelBeforeR(rime: List<String>): String? {
+        val vowel = when {
+            rime.size == 2 && rime[1] in germanFinalR -> rime[0]
+            rime.size == 1 && rime[0].endsWith(VOCALIZED_R) -> rime[0].removeSuffix(VOCALIZED_R)
+            else -> return null
+        }
+        return vowel.takeIf { it.endsWith('ː') && vowelBase(it.dropLast(1), "de") }
+    }
 
     /** Minimum overlap shared by phoneme-based modes, counted without stress or tone markers. */
     data class MatchMinimum(val phonemes: Int, val vowels: Int) {

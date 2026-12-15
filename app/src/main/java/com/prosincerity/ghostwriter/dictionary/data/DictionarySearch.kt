@@ -62,7 +62,7 @@ internal class DictionarySearch(
         }.orEmpty()
         val plan = DictionarySearchPlan.fromKeys(queryKeys, language, mode)
         val filterGermanCompounds = mode == DictionarySearchMode.RHYME && language == "de" &&
-            plan.prefixes.any { !IpaSearchKeys.isGermanDiphthongRime(requireNotNull(it.tokens)) }
+            plan.prefixes.any { !IpaSearchKeys.isShortGermanRime(requireNotNull(it.tokens)) }
         val lexicon = if (filterGermanCompounds) {
             DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
         } else null

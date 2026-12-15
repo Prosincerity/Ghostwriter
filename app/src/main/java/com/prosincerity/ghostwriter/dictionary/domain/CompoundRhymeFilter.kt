@@ -43,8 +43,8 @@ internal object CompoundRhymeFilter {
         fun ending(entry: Entry): Pair<String, List<String>>? {
             val keys = entry.keys ?: IpaSearchKeys.fromIpa(entry.ipa, "de") ?: return null
             val rime = IpaSearchKeys.rimeTokens(keys, "de")
-            // A diphthong alone cannot identify a compound head, such as Ei in Datei.
-            if (rime != null && IpaSearchKeys.isGermanDiphthongRime(rime)) return null
+            // These short rimes occur in many unrelated words, including false compound splits.
+            if (rime != null && IpaSearchKeys.isShortGermanRime(rime)) return null
             val lastStress = keys.tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
             val headRime = if (lastStress < 0) rime else {
                 IpaSearchKeys.rimeTokens(keys.copy(tokens = keys.tokens.drop(lastStress)), "de")

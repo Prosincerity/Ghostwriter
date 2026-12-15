@@ -107,9 +107,9 @@ minimum overlap rules. A single-vowel input of up to four phonemes permits short
 matches such as cat/hat. Other inputs require at least three phonemes in the
 matching span. Inputs with multiple vowels require at least two vowels in that
 span. Stress and tone markers do not count as phonemes. German Rhyme also
-accepts a rime consisting entirely of a diphthong, such as /aɪ/ in Polizei.
-It checks both indexed spellings, /aɪ/ and /aɪ̯/, for that ending. Pronunciation
-variants are evaluated independently.
+accepts a complete diphthong such as /aɪ/ or /aɪ̯/, and a long vowel followed by
+final R, such as /iːr/, /iːɾ/, or /iːɐ̯/. It searches the indexed spellings of
+each ending. Pronunciation variants are evaluated independently.
 
 Word suffix uses the whole input through four phonemes. Longer inputs use
 suffixes of x-2, x-4, and so on, extending any tier that falls below the minimum
@@ -119,7 +119,7 @@ at two vowels for multi-vowel inputs. Word prefix remains a spelling search.
 
 Rhyme suppresses compounds that repeat the written and phonetic ending of the
 query or an earlier result. German compares dictionary-backed final components.
-German diphthong-only matches keep distinct spellings such as Ei, Partei, and Datei.
+German matches on these short endings keep distinct words with the same written ending.
 Word-suffix mode retains compounds.
 
 Assonance searches shorter complete input vowel keys first. Each exact key
