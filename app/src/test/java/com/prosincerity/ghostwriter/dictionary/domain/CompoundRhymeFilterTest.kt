@@ -70,6 +70,28 @@ class CompoundRhymeFilterTest {
     }
 
     @Test
+    fun germanRhymeExcludesAnIntactEndingWithAnUnlistedModifier() {
+        val splitter = GermanDecompounder { it == "zelle" }
+        val results = listOf(
+            entry("Protozelle", "/pʁoːtoˈt͡sɛlə/"), entry("Endozelle", "/ɛndoˈt͡sɛlə/"),
+            entry("Welle", "/ˈvɛlə/"),
+        )
+
+        assertEquals(setOf("Protozelle", "Endozelle"), CompoundRhymeFilter.excludedWords(
+            results, listOf(entry("Zelle", "/ˈt͡sɛlə/")), "de", splitter::decompound,
+        ))
+    }
+
+    @Test
+    fun germanRhymeKeepsTheSameWrittenEndingWhenItsOnsetDiffers() {
+        val results = listOf(entry("Neurozelle", "/nɔʏ̯ʁoˈsɛlə/"))
+
+        assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
+            results, listOf(entry("Zelle", "/ˈt͡sɛlə/")), "de",
+        ))
+    }
+
+    @Test
     fun germanRhymeKeepsDistinctWordsSharingOnlyADiphthong() {
         val splitter = GermanDecompounder { it in setOf("ei", "drucker", "fischer") }
         val results = listOf(

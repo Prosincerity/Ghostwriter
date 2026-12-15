@@ -119,6 +119,8 @@ at two vowels for multi-vowel inputs. Word prefix remains a spelling search.
 
 Rhyme suppresses compounds that repeat the written and phonetic ending of the
 query or an earlier result. German compares dictionary-backed final components.
+It also recognizes an intact written and pronounced ending with the same stressed
+rime when the modifier has no standalone dictionary entry.
 German matches on these short endings keep distinct words with the same written ending.
 Word-suffix mode retains compounds.
 

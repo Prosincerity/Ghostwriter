@@ -298,6 +298,21 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun germanRhymeSearchOmitsCompoundsWithUnlistedModifiers() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Zelle", "[ˈt͡sɛlə]"), germanRow("Protozelle", "[pʁoːtoˈt͡sɛlə]"),
+            germanRow("Endozelle", "[ɛndoˈt͡sɛlə]"), germanRow("Welle", "[ˈvɛlə]"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Zelle", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(listOf("welle"), rhymes.matches.map { it.word })
+    }
+
+    @Test
     fun shortGermanSuffixesUseAllInputPhonemes() = withDictionaryFixture { installer ->
         val version = File(installer.appContext.filesDir, "dictionaries/de/${installer.release.tag}")
         version.mkdirs()
