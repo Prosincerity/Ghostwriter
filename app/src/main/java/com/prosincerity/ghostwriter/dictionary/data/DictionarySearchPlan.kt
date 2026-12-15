@@ -17,10 +17,10 @@ internal data class DictionarySearchPlan(
 
         fun fromKeys(keys: List<IpaSearchKeys.Keys>, language: String, mode: DictionarySearchMode): DictionarySearchPlan {
             val prefixes = when (mode) {
-                DictionarySearchMode.RHYME -> keys.mapNotNull { key ->
-                    val rime = IpaSearchKeys.rimeTokens(key, language) ?: return@mapNotNull null
-                    if (!IpaSearchKeys.matchMinimum(key, language).accepts(rime, language)) return@mapNotNull null
-                    Prefix(IpaKeyCodec.serialize(rime), rime.size, rime)
+                DictionarySearchMode.RHYME -> keys.flatMap { key ->
+                    IpaSearchKeys.rhymeVariants(key, language).map { rime ->
+                        Prefix(IpaKeyCodec.serialize(rime), rime.size, rime)
+                    }
                 }
                 DictionarySearchMode.WORD_SUFFIX -> keys.flatMap { key ->
                     IpaSearchKeys.phonemeSuffixes(key, language).map { suffix ->

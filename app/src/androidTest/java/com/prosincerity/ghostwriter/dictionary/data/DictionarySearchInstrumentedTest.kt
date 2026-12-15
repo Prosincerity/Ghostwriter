@@ -260,6 +260,26 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun polizeiRhymesAcrossBothGermanDiphthongSpellings() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Polizei", "[poliˈt͡saɪ̯]"), germanRow("Partei", "[paʁˈtaɪ̯]"),
+            germanRow("Datei", "/daˈtaɪ̯/"), germanRow("Ei", "/aɪ̯/"),
+            germanRow("Eisbrei", "/ˈaɪ̯sˌbʁaɪ̯/"), germanRow("Seite", "/ˈzaɪ̯tə/"),
+        ))
+        database(File(version, "espeak.db"), listOf(
+            germanRow("bei", "bˈaɪ"), germanRow("zwei", "tsvˈaɪ"), germanRow("May", "mˈɛɪ"),
+            germanRow("part", "pˈaɾt"), germanRow("dat", "dˈɑːt"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Polizei", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(setOf("ei", "partei", "datei", "bei", "zwei"), rhymes.matches.map { it.word }.toSet())
+    }
+
+    @Test
     fun shortGermanSuffixesUseAllInputPhonemes() = withDictionaryFixture { installer ->
         val version = File(installer.appContext.filesDir, "dictionaries/de/${installer.release.tag}")
         version.mkdirs()

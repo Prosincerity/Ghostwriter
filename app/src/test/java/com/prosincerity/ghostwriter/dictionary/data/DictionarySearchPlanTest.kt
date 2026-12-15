@@ -42,6 +42,15 @@ class DictionarySearchPlanTest {
     }
 
     @Test
+    fun germanRhymeKeepsTheWholeStressedDiphthongAtTheEndOfALongWord() {
+        for (ipa in listOf("[poliˈt͡saɪ̯]", "pˌoːliːtsˈaɪ")) {
+            val plan = plan(DictionarySearchMode.RHYME, ipa)
+
+            assertEquals(ipa, setOf("aɪ", "aɪ̯"), plan.prefixes.map { it.value }.toSet())
+        }
+    }
+
+    @Test
     fun multiVowelSuffixStagesKeepAtLeastTwoVowels() {
         val plan = plan(DictionarySearchMode.WORD_SUFFIX, "/ˈkatɪŋab/")
 

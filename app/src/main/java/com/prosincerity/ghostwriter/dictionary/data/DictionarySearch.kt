@@ -56,14 +56,16 @@ internal class DictionarySearch(
         }
         val nextPageIndex = (firstIndex + PAGE_SIZE).toInt()
         val pronunciation = data.lookup(normalized, language, generateIfMissing = mode == DictionarySearchMode.RHYME)
-        val lexicon = if (mode == DictionarySearchMode.RHYME && language == "de") {
-            DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
-        } else null
         val queryKeys = pronunciation?.let { result ->
             if (result.variants.isEmpty()) result.ipa.mapNotNull { IpaSearchKeys.fromIpa(it, language) }
             else result.variants.mapNotNull { it.keys }
         }.orEmpty()
         val plan = DictionarySearchPlan.fromKeys(queryKeys, language, mode)
+        val filterGermanCompounds = mode == DictionarySearchMode.RHYME && language == "de" &&
+            plan.prefixes.any { !IpaSearchKeys.isGermanDiphthongRime(requireNotNull(it.tokens)) }
+        val lexicon = if (filterGermanCompounds) {
+            DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
+        } else null
         val matches = linkedMapOf<String, DictionaryMatch>()
         val earlierPageWords = mutableSetOf<String>()
         var filteredCount = -1
@@ -72,12 +74,14 @@ internal class DictionarySearch(
             if (filteredCount == matches.size) return filtered
             val collected = matches.values.toList()
             val excluded = when (mode) {
-                DictionarySearchMode.RHYME -> CompoundRhymeFilter.excludedWords(
-                    collected.map { CompoundRhymeFilter.Entry(it.word, it.ipa, it.keys) },
-                    queryKeys.map { CompoundRhymeFilter.Entry(normalized, "", it) },
-                    language,
-                    lexicon?.let { it::decompound },
-                )
+                DictionarySearchMode.RHYME -> if (language != "de" || filterGermanCompounds) {
+                    CompoundRhymeFilter.excludedWords(
+                        collected.map { CompoundRhymeFilter.Entry(it.word, it.ipa, it.keys) },
+                        queryKeys.map { CompoundRhymeFilter.Entry(normalized, "", it) },
+                        language,
+                        lexicon?.let { it::decompound },
+                    )
+                } else emptySet()
                 DictionarySearchMode.ASSONANCE -> AssonanceFormFilter.excludedWords(
                     collected.map { AssonanceFormFilter.Entry(it.word, it.ipa, it.keys) }, language, earlierPageWords,
                 )

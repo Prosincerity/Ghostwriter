@@ -7,9 +7,10 @@ import java.text.Normalizer
  * contributors; MIT license. See assets/licenses/Ghostwriter-Dict-MIT.txt.
  */
 internal object IpaSearchKeys {
+    private val germanDiphthongs = words("aɪ aʊ ɔʏ oʏ ʊɪ")
     private val vowels = mapOf(
         "en" to words("a e i o u y æ ɑ ɒ ɔ ə ɛ ɚ ɘ ɜ ɝ ɞ ɤ ɨ ɪ ɯ ɵ ʉ ʊ ʌ ʏ ø œ ɐ ᵊ ᵻ ᵿ aɪ aʊ eɪ oʊ ɔɪ əʊ ɪə eə ʊə"),
-        "de" to words("a e i o u y æ ɑ ɒ ɔ ə ɛ ɐ ɘ ɜ ɝ ɚ ɤ ɨ ɪ ɯ ɶ ɵ ʉ ʊ ʌ ʏ ø œ ᵊ aɪ aʊ ɔʏ oʏ ʊɪ"),
+        "de" to (words("a e i o u y æ ɑ ɒ ɔ ə ɛ ɐ ɘ ɜ ɝ ɚ ɤ ɨ ɪ ɯ ɶ ɵ ʉ ʊ ʌ ʏ ø œ ᵊ") + germanDiphthongs),
         "tr" to words("a e i o u y ä æ ɑ ɒ ɔ ə ɛ ɐ ɜ ɚ ɞ ɤ ɨ ɪ ɯ ɶ ʊ ʌ ʏ ø œ"),
     )
     private val consonants = mapOf(
@@ -142,6 +143,23 @@ internal object IpaSearchKeys {
         } ?: return null
         return phonemeTokens(tokens.drop(vowelIndex))
     }
+
+    fun rhymeVariants(keys: Keys, language: String): List<List<String>> {
+        val rime = rimeTokens(keys, language) ?: return emptyList()
+        if (language == "de") {
+            val diphthong = germanDiphthong(rime)
+            if (diphthong != null) {
+                // Search both indexed spellings of the complete diphthong.
+                return listOf(listOf(diphthong), listOf("${diphthong}̯"))
+            }
+        }
+        return if (matchMinimum(keys, language).accepts(rime, language)) listOf(rime) else emptyList()
+    }
+
+    fun isGermanDiphthongRime(rime: List<String>): Boolean = germanDiphthong(rime) != null
+
+    private fun germanDiphthong(rime: List<String>): String? =
+        rime.singleOrNull()?.removeSuffix("̯")?.takeIf { it in germanDiphthongs }
 
     /** Minimum overlap shared by phoneme-based modes, counted without stress or tone markers. */
     data class MatchMinimum(val phonemes: Int, val vowels: Int) {

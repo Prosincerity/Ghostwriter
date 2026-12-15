@@ -42,10 +42,14 @@ internal object CompoundRhymeFilter {
         val split = decompound ?: GermanDecompounder { it in vocabulary }::decompound
         fun ending(entry: Entry): Pair<String, List<String>>? {
             val keys = entry.keys ?: IpaSearchKeys.fromIpa(entry.ipa, "de") ?: return null
+            val rime = IpaSearchKeys.rimeTokens(keys, "de")
+            // A diphthong alone cannot identify a compound head, such as Ei in Datei.
+            if (rime != null && IpaSearchKeys.isGermanDiphthongRime(rime)) return null
             val lastStress = keys.tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
-            val tail = if (lastStress >= 0) keys.copy(tokens = keys.tokens.drop(lastStress)) else keys
-            val rime = IpaSearchKeys.rimeTokens(tail, "de") ?: return null
-            return split(entry.word).last().lemma to IpaSearchKeys.phonemeTokens(rime)
+            val headRime = if (lastStress < 0) rime else {
+                IpaSearchKeys.rimeTokens(keys.copy(tokens = keys.tokens.drop(lastStress)), "de")
+            } ?: return null
+            return split(entry.word).last().lemma to IpaSearchKeys.phonemeTokens(headRime)
         }
         val seen = query.mapNotNull(::ending).toMutableSet()
         return buildSet {
