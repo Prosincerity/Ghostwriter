@@ -18,6 +18,42 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class DictionarySearchInstrumentedTest {
     @Test
+    fun missingQueryUsesLocalEspeakToFindRhymesAcrossSources() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/en/${installer.release.tag}").apply { mkdirs() }
+        database(File(dir, "wiktionary.db"), listOf(
+            Row("bat", "/ˈbat/", "/ t a ˈb /", "a"),
+            Row("cut", "/ˈkʌt/", "/ t ʌ ˈk /", "ʌ"),
+        ))
+        database(File(dir, "espeak.db"), listOf(Row("mat", "mˈat", "t ˈa m", "a")))
+        val engine = EspeakIpa(InstrumentationRegistry.getInstrumentation().targetContext)
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer, engine))
+
+        val result = runBlocking { search.search("ZATT", "en", DictionarySearchMode.RHYME) }
+
+        assertEquals(listOf("zˈat"), result.pronunciation?.ipa)
+        assertEquals(PronunciationSource.ESPEAK_GENERATED, result.pronunciation?.source)
+        assertEquals(listOf("bat", "mat"), result.matches.map { it.word })
+    }
+
+    @Test
+    fun blankStoredIpaUsesGeneratedPronunciationForRhymes() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/en/${installer.release.tag}").apply { mkdirs() }
+        database(File(dir, "espeak.db"), listOf(
+            Row("zatt", "", "", ""),
+            Row("mat", "mˈat", "t ˈa m", "a"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> "zˈat" })
+
+        val result = runBlocking { search.search("zatt", "en", DictionarySearchMode.RHYME) }
+
+        assertEquals(listOf("zˈat"), result.pronunciation?.ipa)
+        assertEquals(PronunciationSource.ESPEAK_GENERATED, result.pronunciation?.source)
+        assertEquals(listOf("mat"), result.matches.map { it.word })
+    }
+
+    @Test
     fun storedAndGeneratedQueryVariantsFindDistinctMatches() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }

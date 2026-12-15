@@ -131,7 +131,7 @@ class DictionarySearchTest {
     ) : DictionarySearchData {
         override val languages = setOf("de")
 
-        override suspend fun lookup(word: String, language: String) =
+        override suspend fun lookup(word: String, language: String, generateIfMissing: Boolean) =
             PronunciationResult(ipa, PronunciationSource.WIKTIONARY)
 
         override suspend fun withSource(

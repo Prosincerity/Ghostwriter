@@ -55,7 +55,7 @@ internal class DictionarySearch(
             return@withContext DictionarySearchResult(null, emptyList())
         }
         val nextPageIndex = (firstIndex + PAGE_SIZE).toInt()
-        val pronunciation = data.lookup(normalized, language)
+        val pronunciation = data.lookup(normalized, language, generateIfMissing = mode == DictionarySearchMode.RHYME)
         val lexicon = if (mode == DictionarySearchMode.RHYME && language == "de") {
             DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
         } else null

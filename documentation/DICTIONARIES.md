@@ -72,6 +72,8 @@ authoritative reversed fields for matching, and the normalized assonance key.
 When a query word has a Wiktionary pronunciation, bundled eSpeak supplies an
 additional variant. This applies to each German double-rhyme anchor. Phonetic
 modes search across the combined variants.
+In Rhyme mode, bundled eSpeak also supplies the query IPA when neither installed
+source has a pronunciation. The app searches the installed indexes using that IPA.
 Word prefix displays the variants and matches the written prefix. Its result
 list contains each matching headword once. The engine’s separated
 phoneme output supplies boundaries when its spelling agrees with the query IPA.

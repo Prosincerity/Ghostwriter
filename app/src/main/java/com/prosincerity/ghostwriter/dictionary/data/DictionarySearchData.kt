@@ -5,7 +5,7 @@ import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
 /** Keeps search ordering and pagination independent of Android's SQLite implementation. */
 internal interface DictionarySearchData {
     val languages: Set<String>
-    suspend fun lookup(word: String, language: String): PronunciationResult?
+    suspend fun lookup(word: String, language: String, generateIfMissing: Boolean = false): PronunciationResult?
     suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit)
 }
 
@@ -19,7 +19,8 @@ internal class InstalledDictionarySearchData(
 ) : DictionarySearchData {
     override val languages get() = installer.release.languages.keys
 
-    override suspend fun lookup(word: String, language: String) = pronunciations.lookup(word, language)
+    override suspend fun lookup(word: String, language: String, generateIfMissing: Boolean) =
+        pronunciations.lookup(word, language, generateIfMissing)
 
     override suspend fun withSource(
         language: String,

@@ -12,7 +12,8 @@ class DictionaryLexiconTest {
         var queries = 0
         val data = object : DictionarySearchData {
             override val languages = setOf("de")
-            override suspend fun lookup(word: String, language: String): PronunciationResult? = error("No generation")
+            override suspend fun lookup(word: String, language: String, generateIfMissing: Boolean): PronunciationResult? =
+                error("No generation")
             override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
                 scan(DictionarySearchRows { _, args, onRow ->
                     queries++
@@ -35,7 +36,8 @@ class DictionaryLexiconTest {
         val probed = mutableSetOf<String>()
         val data = object : DictionarySearchData {
             override val languages = setOf("de")
-            override suspend fun lookup(word: String, language: String): PronunciationResult? = error("No generation")
+            override suspend fun lookup(word: String, language: String, generateIfMissing: Boolean): PronunciationResult? =
+                error("No generation")
             override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
                 scan(DictionarySearchRows { _, args, _ -> probed += args.map { it.lowercase() }; 0 })
             }
@@ -50,7 +52,8 @@ class DictionaryLexiconTest {
         var reads = 0
         val data = object : DictionarySearchData {
             override val languages = setOf("de")
-            override suspend fun lookup(word: String, language: String): PronunciationResult? = error("Must not generate lexicon words")
+            override suspend fun lookup(word: String, language: String, generateIfMissing: Boolean): PronunciationResult? =
+                error("Must not generate lexicon words")
             override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
                 scan(DictionarySearchRows { _, args, onRow ->
                     reads++
