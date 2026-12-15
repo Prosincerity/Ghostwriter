@@ -118,9 +118,10 @@ sing solely through their final vowel. Assonance already stops shorter tiers
 at two vowels for multi-vowel inputs. Word prefix remains a spelling search.
 
 Rhyme suppresses compounds that repeat the written and phonetic ending of the
-query or an earlier result. German compares dictionary-backed final components.
-It also recognizes an intact written and pronounced ending with the same stressed
-rime when the modifier has no standalone dictionary entry.
+query or an earlier result. German checks the dictionary-backed head's full
+pronunciation against the ending and its stressed syllable. The same check
+recognizes intact endings whose modifiers have no standalone dictionary entry.
+German verbs with common unstressed prefixes can still appear as rhymes.
 German matches on these short endings keep distinct words with the same written ending.
 Word-suffix mode retains compounds.
 

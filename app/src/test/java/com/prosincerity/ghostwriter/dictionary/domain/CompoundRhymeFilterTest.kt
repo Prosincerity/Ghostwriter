@@ -64,9 +64,12 @@ class CompoundRhymeFilterTest {
     @Test
     fun germanCompoundsWithDifferentModifiersShareAnIdentityHead() {
         val splitter = GermanDecompounder { it in setOf("straße", "seite", "land") }
+        val head = requireNotNull(IpaSearchKeys.fromIpa("/ˈʃtʁaːsə/", "de"))
         assertEquals(setOf("Seitenstraße"), CompoundRhymeFilter.excludedWords(
             listOf(entry("Seitenstraße", "/ˈzaɪtn̩ˌʃtʁaːsə/")),
-            listOf(entry("Landstraße", "/ˈlantˌʃtʁaːsə/")), "de", splitter::decompound))
+            listOf(entry("Landstraße", "/ˈlantˌʃtʁaːsə/")), "de", splitter::decompound,
+            headPronunciations = { if (it == "straße") listOf(head) else emptyList() },
+        ))
     }
 
     @Test
@@ -88,6 +91,38 @@ class CompoundRhymeFilterTest {
 
         assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
             results, listOf(entry("Zelle", "/ˈt͡sɛlə/")), "de",
+        ))
+    }
+
+    @Test
+    fun germanRhymeKeepsWordsWhenGuessedHeadPronunciationDiffers() {
+        val splitter = GermanDecompounder { it in setOf("sä", "mäh", "näh", "en") }
+        val head = requireNotNull(IpaSearchKeys.fromIpa("/ˈeːn/", "de"))
+        val results = listOf(entry("Mähen", "/ˈmɛːən/"), entry("Nähen", "/ˈnɛːən/"))
+
+        assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
+            results, listOf(entry("Säen", "/ˈzɛːən/")), "de", splitter::decompound,
+            headPronunciations = { if (it == "en") listOf(head) else emptyList() },
+        ))
+    }
+
+    @Test
+    fun germanRhymeKeepsWordsWhenAGuessedHeadStartsInsideTheStressedSyllable() {
+        val results = listOf(entry("Eile", "/ˈaɪ̯lə/"), entry("Meile", "/ˈmaɪ̯lə/"), entry("Dateile", "/daˈtaɪ̯lə/"))
+        val splitter = GermanDecompounder { it in setOf("eile", "dat") }
+
+        assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
+            results, listOf(entry("Zeile", "/ˈt͡saɪ̯lə/")), "de", splitter::decompound,
+        ))
+    }
+
+    @Test
+    fun germanRhymeKeepsDerivedVerbsWithUnstressedPrefixes() {
+        val results = listOf(entry("Nähen", "/ˈnɛːən/"), entry("Vernähen", "/fɛɐ̯ˈnɛːən/"))
+        val splitter = GermanDecompounder { it in setOf("ver", "nähen") }
+
+        assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
+            results, listOf(entry("Säen", "/ˈzɛːən/")), "de", splitter::decompound,
         ))
     }
 

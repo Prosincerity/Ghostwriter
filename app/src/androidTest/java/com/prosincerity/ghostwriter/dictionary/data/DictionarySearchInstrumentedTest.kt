@@ -313,6 +313,39 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun germanRhymeSearchKeepsInflectedWordsDespiteConflictingDictionaryHeads() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Säen", "[ˈzɛːən]"), germanRow("Mähen", "[ˈmɛːən]"),
+            germanRow("Nähen", "[ˈnɛːən]"), germanRow("Vernähen", "[fɛɐ̯ˈnɛːən]"),
+        ))
+        database(File(version, "espeak.db"), listOf(
+            germanRow("sä", "zˈɛː"), germanRow("mäh", "mˈɛː"),
+            germanRow("näh", "nˈɛː"), germanRow("en", "ˈeːn"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Säen", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(setOf("mähen", "nähen", "vernähen"), rhymes.matches.map { it.word }.toSet())
+    }
+
+    @Test
+    fun germanRhymeSearchChecksSoundsBeforeTheSharedUnstressedEnding() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Tania", "[ˈtani̯a]"), germanRow("Sania", "[ˈzani̯a]"), germanRow("Daria", "[ˈdaʁi̯a]"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Tania", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(listOf("sania"), rhymes.matches.map { it.word })
+    }
+
+    @Test
     fun shortGermanSuffixesUseAllInputPhonemes() = withDictionaryFixture { installer ->
         val version = File(installer.appContext.filesDir, "dictionaries/de/${installer.release.tag}")
         version.mkdirs()

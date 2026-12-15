@@ -80,6 +80,7 @@ internal class DictionarySearch(
                         queryKeys.map { CompoundRhymeFilter.Entry(normalized, "", it) },
                         language,
                         lexicon?.let { it::decompound },
+                        headPronunciations = { word -> lexicon?.entries(word).orEmpty().mapNotNull { it.keys } },
                     )
                 } else emptySet()
                 DictionarySearchMode.ASSONANCE -> AssonanceFormFilter.excludedWords(

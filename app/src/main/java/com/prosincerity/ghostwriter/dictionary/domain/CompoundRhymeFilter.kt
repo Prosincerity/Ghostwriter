@@ -4,13 +4,17 @@ import java.util.Locale
 
 /** Removes a compound from rhyme results when its standalone ending is also in the search. */
 internal object CompoundRhymeFilter {
+    private val germanVerbPrefixes = setOf("be", "durch", "emp", "ent", "er", "ge", "hinter", "miss",
+        "über", "um", "unter", "ver", "wider", "wieder", "zer")
+
     data class Entry(val word: String, val ipa: String, val keys: IpaSearchKeys.Keys? = null)
 
     fun excludedWords(
         results: List<Entry>, query: List<Entry>, language: String,
         decompound: ((String) -> List<GermanDecompounder.Part>)? = null,
+        headPronunciations: (String) -> List<IpaSearchKeys.Keys> = { emptyList() },
     ): Set<String> {
-        if (language == "de") return germanExclusions(results, query, decompound)
+        if (language == "de") return germanExclusions(results, query, decompound, headPronunciations)
         val locale = Locale.forLanguageTag(language)
         fun pronounced(entry: Entry) = pronounce(entry, entry.word.lowercase(locale), language)
         val seen = mutableMapOf<String, MutableList<Pronounced>>()
@@ -30,44 +34,71 @@ internal object CompoundRhymeFilter {
     ): Boolean = (1 until candidate.spelling.length).any { start ->
         seen[candidate.spelling.substring(start)].orEmpty().any base@{ base ->
             val rime = base.rime ?: return@base false
-            val ending = if (language == "de") {
-                if (candidate.rime != rime) return@base false
-                base.phonemes
-            } else rime
-            candidate.phonemes.size > ending.size && candidate.phonemes.takeLast(ending.size) == ending &&
-                IpaSearchKeys.hasVowel(candidate.phonemes.dropLast(ending.size), language)
+            if (language == "de") {
+                candidate.rime == rime && repeatsGermanHead(candidate, base.spelling, base.phonemes)
+            } else repeatsPhoneticEnding(candidate, rime, language)
         }
+    }
+
+    private fun repeatsPhoneticEnding(candidate: Pronounced, ending: List<String>, language: String): Boolean =
+        candidate.phonemes.size > ending.size && candidate.phonemes.takeLast(ending.size) == ending &&
+            IpaSearchKeys.hasVowel(candidate.phonemes.dropLast(ending.size), language)
+
+    private fun repeatsGermanHead(candidate: Pronounced, head: String, phonemes: List<String>): Boolean {
+        val prefix = candidate.spelling.removeSuffix(head)
+        if (prefix.isEmpty() || prefix == candidate.spelling) return false
+        if (head.endsWith("en") && prefix in germanVerbPrefixes) return false
+        // A written split inside the marked onset repeats only part of the stressed syllable.
+        val lastStress = candidate.lastStress
+        if (lastStress >= 0 && phonemes.size < IpaSearchKeys.phonemeTokens(candidate.keys.tokens.drop(lastStress)).size) {
+            return false
+        }
+        return repeatsPhoneticEnding(candidate, phonemes, "de")
     }
 
     private fun germanExclusions(
         results: List<Entry>, query: List<Entry>,
         decompound: ((String) -> List<GermanDecompounder.Part>)?,
+        headPronunciations: (String) -> List<IpaSearchKeys.Keys>,
     ): Set<String> {
         val vocabulary = (results + query).map { GermanDecompounder.key(it.word) }.toSet()
         val split = decompound ?: GermanDecompounder { it in vocabulary }::decompound
         fun pronounced(entry: Entry) = pronounce(entry, GermanDecompounder.key(entry.word), "de")
         fun headRime(entry: Pronounced): List<String>? {
-            val keys = entry.keys
             val rime = entry.rime
             // These short rimes occur in many unrelated words, including false compound splits.
             if (rime != null && IpaSearchKeys.isShortGermanRime(rime)) return null
-            val lastStress = keys.tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
+            val lastStress = entry.lastStress
             return if (lastStress < 0) rime else {
+                val keys = entry.keys
                 IpaSearchKeys.rimeTokens(keys.copy(tokens = keys.tokens.drop(lastStress)), "de")
             }
         }
         val queryPronunciations = query.mapNotNull(::pronounced)
         val seenWords = queryPronunciations.groupByTo(mutableMapOf()) { it.spelling }
+        fun compoundHead(candidate: Pronounced, rime: List<String>): String? {
+            val parts = split(candidate.entry.word)
+            if (parts.size < 2) return null
+            val head = parts.last().lemma
+            val seen = seenWords[head].orEmpty()
+            if (seen.any { it.rime == rime && repeatsGermanHead(candidate, head, it.phonemes) }) return head
+            return head.takeIf {
+                headPronunciations(head).any { keys ->
+                    IpaSearchKeys.rimeTokens(keys, "de") == rime &&
+                        repeatsGermanHead(candidate, head, IpaSearchKeys.phonemeTokens(keys))
+                }
+            }
+        }
         val seenHeads = queryPronunciations.mapNotNull { entry ->
-            headRime(entry)?.let { split(entry.entry.word).last().lemma to it }
+            headRime(entry)?.let { (compoundHead(entry, it) ?: entry.spelling) to it }
         }.toMutableSet()
         return buildSet {
             for (entry in results) {
                 val candidate = pronounced(entry) ?: continue
                 val rime = headRime(candidate) ?: continue
-                val parts = split(entry.word)
-                val head = parts.last().lemma to rime
-                if ((parts.size > 1 && head in seenHeads) || repeatsWrittenEnding(candidate, seenWords, "de")) {
+                val compound = compoundHead(candidate, rime)
+                val head = (compound ?: candidate.spelling) to rime
+                if ((compound != null && head in seenHeads) || repeatsWrittenEnding(candidate, seenWords, "de")) {
                     add(entry.word)
                 }
                 seenHeads += head
@@ -87,5 +118,7 @@ internal object CompoundRhymeFilter {
         val keys: IpaSearchKeys.Keys,
         val phonemes: List<String>,
         val rime: List<String>?,
-    )
+    ) {
+        val lastStress: Int get() = keys.tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
+    }
 }
