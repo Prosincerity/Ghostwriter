@@ -43,7 +43,7 @@ class DictionarySearchPlanTest {
 
     @Test
     fun germanRhymeKeepsTheWholeStressedDiphthongAtTheEndOfALongWord() {
-        for (ipa in listOf("[poliˈt͡saɪ̯]", "pˌoːliːtsˈaɪ")) {
+        for (ipa in listOf("[bɛkəˈʁaɪ̯]", "bˌɛkəɾˈaɪ")) {
             val plan = plan(DictionarySearchMode.RHYME, ipa)
 
             assertEquals(ipa, setOf("aɪ", "aɪ̯"), plan.prefixes.map { it.value }.toSet())

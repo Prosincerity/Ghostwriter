@@ -71,14 +71,13 @@ class CompoundRhymeFilterTest {
 
     @Test
     fun germanRhymeKeepsDistinctWordsSharingOnlyADiphthong() {
-        val splitter = GermanDecompounder { it in setOf("ei", "part", "dat", "bei", "da", "vor") }
+        val splitter = GermanDecompounder { it in setOf("ei", "drucker", "fischer") }
         val results = listOf(
-            entry("Ei", "/aɪ̯/"), entry("Partei", "/paʁˈtaɪ̯/"), entry("Datei", "/daˈtaɪ̯/"),
-            entry("bei", "/baɪ̯/"), entry("dabei", "/daˈbaɪ̯/"), entry("vorbei", "/foːɐ̯ˈbaɪ̯/"),
+            entry("Ei", "/aɪ̯/"), entry("Druckerei", "/dʁʊkəˈʁaɪ̯/"), entry("Fischerei", "/fɪʃəˈʁaɪ̯/"),
         )
 
         assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
-            results, listOf(entry("Polizei", "/poliˈt͡saɪ̯/")), "de", splitter::decompound,
+            results, listOf(entry("Bäckerei", "/bɛkəˈʁaɪ̯/")), "de", splitter::decompound,
         ))
     }
 

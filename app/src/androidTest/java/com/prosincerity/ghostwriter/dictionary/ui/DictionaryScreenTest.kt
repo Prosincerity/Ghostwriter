@@ -82,7 +82,7 @@ class DictionaryScreenTest {
                     search = { _, _, mode, _ ->
                         assertEquals(DictionarySearchMode.DOUBLE_RHYME, mode)
                         DictionarySearchResult(
-                            PronunciationResult(listOf("[poliˈt͡saɪ̯]"), PronunciationSource.WIKTIONARY),
+                            PronunciationResult(listOf("[bɛkəˈʁaɪ̯]"), PronunciationSource.WIKTIONARY),
                             emptyList(),
                             inputHint = hint,
                         )
@@ -91,10 +91,10 @@ class DictionaryScreenTest {
         }
         composeRule.onNodeWithText("Mode: Rhyme").performClick()
         composeRule.onNodeWithText("Double rhyme").performClick()
-        composeRule.onNodeWithText("Compound or two words").performTextInput("polizei")
+        composeRule.onNodeWithText("Compound or two words").performTextInput("bäckerei")
         composeRule.onNodeWithText("Search").performClick()
         composeRule.onNodeWithText(hint).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("IPA: [poliˈt͡saɪ̯]").assertExists()
+        composeRule.onNodeWithText("IPA: [bɛkəˈʁaɪ̯]").assertExists()
         composeRule.onNodeWithText("No IPA found for this word").assertDoesNotExist()
     }
 

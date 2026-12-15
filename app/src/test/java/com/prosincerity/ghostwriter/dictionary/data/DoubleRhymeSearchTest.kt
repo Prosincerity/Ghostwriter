@@ -143,7 +143,7 @@ class DoubleRhymeSearchTest {
     }
 
     @Test fun returnsWholeWordIpaWhenNoCompoundSplitIsAvailable() = runBlocking {
-        val rows = listOf(row("polizei", "[poliˈt͡saɪ̯]"), row("skateboard", "/ˈskɛɪ̯tˌbɔʁt/"),
+        val rows = listOf(row("bäckerei", "[bɛkəˈʁaɪ̯]"), row("skateboard", "/ˈskɛɪ̯tˌbɔʁt/"),
             row("skate", "[ˈskeːtə]"))
         val search = DictionarySearch(Fixture(rows))
         for (word in rows.take(2)) {
