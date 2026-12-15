@@ -127,6 +127,16 @@ class CompoundRhymeFilterTest {
     }
 
     @Test
+    fun germanRhymeKeepsPrefixedSecondPersonVerbForms() {
+        val results = listOf(entry("Nähst", "/ˈnɛːst/"), entry("Vernähst", "/fɛɐ̯ˈnɛːst/"))
+        val splitter = GermanDecompounder { it in setOf("ver", "nähst") }
+
+        assertEquals(emptySet<String>(), CompoundRhymeFilter.excludedWords(
+            results, listOf(entry("Mähst", "/ˈmɛːst/")), "de", splitter::decompound,
+        ))
+    }
+
+    @Test
     fun germanRhymeKeepsDistinctWordsSharingOnlyADiphthong() {
         val splitter = GermanDecompounder { it in setOf("ei", "drucker", "fischer") }
         val results = listOf(

@@ -61,6 +61,12 @@ class DictionarySearchPlanTest {
     }
 
     @Test
+    fun germanRhymeKeepsACompleteSingleVowelEndingWithAConsonantCluster() {
+        assertEquals(listOf("t s ɛː"), plan(DictionarySearchMode.RHYME, "/bəˈzɛːst/").prefixes.map { it.value })
+        assertEquals(listOf("t s n ɛː"), plan(DictionarySearchMode.RHYME, "/ɛɐ̯ˈvɛːnst/").prefixes.map { it.value })
+    }
+
+    @Test
     fun multiVowelSuffixStagesKeepAtLeastTwoVowels() {
         val plan = plan(DictionarySearchMode.WORD_SUFFIX, "/ˈkatɪŋab/")
 

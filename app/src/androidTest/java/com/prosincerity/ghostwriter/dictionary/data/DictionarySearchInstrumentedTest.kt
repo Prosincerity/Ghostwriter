@@ -332,6 +332,24 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun germanRhymeSearchMatchesSingleVowelEndingsInInflectedVerbs() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Besäst", "[bəˈzɛːst]"), germanRow("Säst", "[ˈzɛːst]"),
+            germanRow("Nähst", "[ˈnɛːst]"), germanRow("Vernähst", "[fɛɐ̯ˈnɛːst]"),
+        ))
+        database(File(version, "espeak.db"), listOf(
+            germanRow("Mähst", "mˈɛːst"), germanRow("Nest", "nˈɛst"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Besäst", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(setOf("säst", "nähst", "vernähst", "mähst"), rhymes.matches.map { it.word }.toSet())
+    }
+
+    @Test
     fun germanRhymeSearchChecksSoundsBeforeTheSharedUnstressedEnding() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }

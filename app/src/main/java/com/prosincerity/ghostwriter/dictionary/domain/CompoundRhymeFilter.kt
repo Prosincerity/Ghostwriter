@@ -47,7 +47,8 @@ internal object CompoundRhymeFilter {
     private fun repeatsGermanHead(candidate: Pronounced, head: String, phonemes: List<String>): Boolean {
         val prefix = candidate.spelling.removeSuffix(head)
         if (prefix.isEmpty() || prefix == candidate.spelling) return false
-        if (head.endsWith("en") && prefix in germanVerbPrefixes) return false
+        val hasVerbEnding = head.endsWith("en") || head.endsWith("st")
+        if (hasVerbEnding && prefix in germanVerbPrefixes) return false
         // A written split inside the marked onset repeats only part of the stressed syllable.
         val lastStress = candidate.lastStress
         if (lastStress >= 0 && phonemes.size < IpaSearchKeys.phonemeTokens(candidate.keys.tokens.drop(lastStress)).size) {

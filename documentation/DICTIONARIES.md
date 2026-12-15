@@ -108,8 +108,10 @@ matches such as cat/hat. Other inputs require at least three phonemes in the
 matching span. Inputs with multiple vowels require at least two vowels in that
 span. Stress and tone markers do not count as phonemes. German Rhyme also
 accepts a complete diphthong such as /aɪ/ or /aɪ̯/, and a long vowel followed by
-final R, such as /iːr/, /iːɾ/, or /iːɐ̯/. It searches the indexed spellings of
-each ending. Pronunciation variants are evaluated independently.
+final R, such as /iːr/, /iːɾ/, or /iːɐ̯/. A complete German rhyme ending can also
+consist of one vowel and at least two consonants, such as /eːst/. The search
+checks the indexed spellings of each ending. Pronunciation variants are
+evaluated independently.
 
 Word suffix uses the whole input through four phonemes. Longer inputs use
 suffixes of x-2, x-4, and so on, extending any tier that falls below the minimum

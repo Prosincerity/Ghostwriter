@@ -158,6 +158,7 @@ internal object IpaSearchKeys {
             if (longVowel != null) {
                 return germanFinalR.map { listOf(longVowel, it) } + listOf(listOf(longVowel + VOCALIZED_R))
             }
+            if (rime.size >= 3 && vowelCount(rime, language) == 1) return listOf(rime)
         }
         return if (matchMinimum(keys, language).accepts(rime, language)) listOf(rime) else emptyList()
     }
