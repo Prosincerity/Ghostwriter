@@ -10,6 +10,8 @@ jacoco {
 
 apply(from = rootProject.file("gradle/coverage.gradle.kts"))
 
+val includeDictionaryProbe = providers.gradleProperty("ghostwriter.dictionaryProbe").orNull == "true"
+
 android {
     namespace = "com.prosincerity.ghostwriter"
     ndkVersion = "30.0.16248370"
@@ -29,7 +31,10 @@ android {
         testInstrumentationRunner = if (providers.gradleProperty("ghostwriter.releaseCheck").orNull == "true")
             "com.prosincerity.ghostwriter.dictionary.data.EspeakReleaseCheckInstrumentation"
         else "androidx.test.runner.AndroidJUnitRunner"
-        manifestPlaceholders["testProviderAuthority"] = "com.prosincerity.ghostwriter.test"
+        if (includeDictionaryProbe) {
+            testApplicationId = "com.prosincerity.ghostwriter.dictionaryprobe"
+        }
+        manifestPlaceholders["testProviderAuthority"] = testApplicationId ?: "com.prosincerity.ghostwriter.test"
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
         }
@@ -38,6 +43,11 @@ android {
                 targets += "ghostwriter_ipa"
             }
         }
+    }
+
+    // The manual probe uses installed dictionaries and caller-supplied cases.
+    if (includeDictionaryProbe) {
+        sourceSets.getByName("androidTest").kotlin.srcDir("src/dictionaryProbe/kotlin")
     }
 
     signingConfigs {

@@ -106,6 +106,33 @@ Confirm the selected classes in `app/build/outputs/androidTest-results/connected
 Android HTML reports are in `app/build/reports/androidTests/connected/`.
 The suite uses `AndroidJUnitRunner`, Espresso, and Compose UI testing.
 
+### Targeted dictionary probe
+
+`TargetedWordsDictionaryProbeTest` checks the dictionaries already installed in
+the debug app. Build it with `-Pghostwriter.dictionaryProbe=true`. The ordinary
+Android test APK omits the probe, and the opt-in APK uses a separate test
+package so both can be installed together.
+
+With the debug app and the selected language dictionaries installed, run the
+probe directly through ADB. This keeps the app and its dictionary data on the
+device after instrumentation.
+
+```sh
+./gradlew --offline -Pghostwriter.dictionaryProbe=true :app:assembleDebugAndroidTest
+~/Android/Sdk/platform-tools/adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+~/Android/Sdk/platform-tools/adb shell am instrument -w \
+  -e class com.prosincerity.ghostwriter.dictionary.data.TargetedWordsDictionaryProbeTest \
+  -e language de -e cases 'verlief:rief+verschlief,verkauf:kauf' \
+  com.prosincerity.ghostwriter.dictionaryprobe/androidx.test.runner.AndroidJUnitRunner
+~/Android/Sdk/platform-tools/adb logcat -d -s TargetedDictionaryProbe:I '*:S'
+```
+
+Separate cases with commas and words within a case with `+`. Each case takes
+`query:expected:excluded`. Both result lists are optional. A bare query reports
+the first page. Expected matches are checked until found or the results end.
+Excluded matches are checked across all pages. The default mode is `RHYME`.
+Pass `-e mode ASSONANCE` to compare vowel-based matches.
+
 ### Optimized JNI check
 
 On the selected device, exercise the JNI entry points after R8 optimization:
