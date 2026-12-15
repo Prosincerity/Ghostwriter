@@ -102,16 +102,17 @@ An unstressed single-vowel pronunciation is eligible; an unmarked multi-vowel
 pronunciation has no reliable rime. Candidates with shorter pronunciations
 are scanned first within each source.
 
-Phoneme-based modes (rhyme, word suffix, and each double-rhyme anchor) share
+German Rhyme accepts the complete stressed ending at any length, including a
+single vowel, two adjacent vowels, and a vowel followed by consonants. It checks
+indexed spellings of the stressed diphthong, such as /aʊ/ and /aʊ̯/, and final R
+after a long vowel, such as /iːr/, /iːɾ/, and /iːɐ̯/. Pronunciation variants are
+evaluated independently.
+
+English and Turkish Rhyme, Word suffix, and each Double-rhyme anchor apply
 minimum overlap rules. A single-vowel input of up to four phonemes permits short
 matches such as cat/hat. Other inputs require at least three phonemes in the
 matching span. Inputs with multiple vowels require at least two vowels in that
-span. Stress and tone markers do not count as phonemes. German Rhyme also
-accepts a complete diphthong such as /aɪ/ or /aɪ̯/, and a long vowel followed by
-final R, such as /iːr/, /iːɾ/, or /iːɐ̯/. A complete German rhyme ending can also
-consist of one vowel and at least two consonants, such as /eːst/. The search
-checks the indexed spellings of each ending. Pronunciation variants are
-evaluated independently.
+span. Stress and tone markers do not count as phonemes.
 
 Word suffix uses the whole input through four phonemes. Longer inputs use
 suffixes of x-2, x-4, and so on, extending any tier that falls below the minimum
@@ -123,8 +124,9 @@ Rhyme suppresses compounds that repeat the written and phonetic ending of the
 query or an earlier result. German checks the dictionary-backed head's full
 pronunciation against the ending and its stressed syllable. The same check
 recognizes intact endings whose modifiers have no standalone dictionary entry.
-German verbs with common unstressed prefixes can still appear as rhymes.
-German matches on these short endings keep distinct words with the same written ending.
+German words with common verb prefixes can appear as rhymes when primary stress
+falls within the base. Diphthong-only and long-vowel-plus-R endings also keep
+distinct words that share a written ending.
 Word-suffix mode retains compounds.
 
 Assonance searches shorter complete input vowel keys first. Each exact key

@@ -47,12 +47,15 @@ internal object CompoundRhymeFilter {
     private fun repeatsGermanHead(candidate: Pronounced, head: String, phonemes: List<String>): Boolean {
         val prefix = candidate.spelling.removeSuffix(head)
         if (prefix.isEmpty() || prefix == candidate.spelling) return false
-        val hasVerbEnding = head.endsWith("en") || head.endsWith("st")
-        if (hasVerbEnding && prefix in germanVerbPrefixes) return false
-        // A written split inside the marked onset repeats only part of the stressed syllable.
+        val tokens = candidate.keys.tokens
         val lastStress = candidate.lastStress
-        if (lastStress >= 0 && phonemes.size < IpaSearchKeys.phonemeTokens(candidate.keys.tokens.drop(lastStress)).size) {
-            return false
+        if (lastStress >= 0) {
+            // A written split inside the marked onset repeats only part of the stressed syllable.
+            if (phonemes.size < IpaSearchKeys.phonemeTokens(tokens.drop(lastStress)).size) return false
+            if (prefix in germanVerbPrefixes) {
+                val primaryStress = tokens.indexOfLast { it == "ˈ" }.takeIf { it >= 0 } ?: lastStress
+                if (phonemes.size >= IpaSearchKeys.phonemeTokens(tokens.drop(primaryStress)).size) return false
+            }
         }
         return repeatsPhoneticEnding(candidate, phonemes, "de")
     }

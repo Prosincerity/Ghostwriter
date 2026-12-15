@@ -350,6 +350,48 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun germanRhymeSearchFindsShortEndingsAcrossVerbForms() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Erfleh", "[ɛɐ̯ˈfleː]"), germanRow("Erflehe", "[ɛɐ̯ˈfleːə]"), germanRow("Erfleht", "[ɛɐ̯ˈfleːt]"),
+            germanRow("Wehe", "[ˈveːə]"), germanRow("Verwehe", "[fɛɐ̯ˈveːə]"), germanRow("Wehte", "[ˈveːtə]"),
+            germanRow("Verlief", "[fɛɐ̯ˈliːf]"), germanRow("Verschlief", "[fɛɐ̯ˈʃliːf]"),
+            germanRow("Kaffee", "[ˈkafeː]"),
+        ))
+        database(File(version, "espeak.db"), listOf(
+            germanRow("Weh", "vˈeː"), germanRow("Weht", "vˈeːt"), germanRow("Rief", "ɾˈiːf"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+        val cases = listOf(
+            "Erfleh" to setOf("weh"), "Erflehe" to setOf("wehe", "verwehe"),
+            "Erfleht" to setOf("weht"), "Verlief" to setOf("verschlief", "rief"),
+        )
+
+        runBlocking {
+            for ((word, expected) in cases) {
+                val rhymes = search.search(word, "de", DictionarySearchMode.RHYME)
+                assertEquals(word, expected, rhymes.matches.map { it.word }.toSet())
+            }
+        }
+    }
+
+    @Test
+    fun germanRhymeSearchMatchesMarkedDiphthongsInInflectedVerbsAcrossSources() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(version, "wiktionary.db"), listOf(
+            germanRow("Verlauft", "[fɛɐ̯ˈlaʊ̯ft]"), germanRow("Verkaufte", "[fɛɐ̯ˈkaʊ̯ftə]"),
+        ))
+        database(File(version, "espeak.db"), listOf(germanRow("Kauft", "kˈaʊft"), germanRow("Rauft", "ɾˈaʊft")))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+
+        val rhymes = runBlocking { search.search("Kauft", "de", DictionarySearchMode.RHYME) }
+
+        assertEquals(setOf("verlauft", "rauft"), rhymes.matches.map { it.word }.toSet())
+    }
+
+    @Test
     fun germanRhymeSearchChecksSoundsBeforeTheSharedUnstressedEnding() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }

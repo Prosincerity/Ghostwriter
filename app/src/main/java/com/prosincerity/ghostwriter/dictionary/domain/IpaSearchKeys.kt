@@ -148,26 +148,27 @@ internal object IpaSearchKeys {
 
     fun rhymeVariants(keys: Keys, language: String): List<List<String>> {
         val rime = rimeTokens(keys, language) ?: return emptyList()
-        if (language == "de") {
-            val diphthong = germanDiphthong(rime)
-            if (diphthong != null) {
-                // Search both indexed spellings of the complete diphthong.
-                return listOf(listOf(diphthong), listOf("${diphthong}̯"))
-            }
-            val longVowel = germanLongVowelBeforeR(rime)
-            if (longVowel != null) {
-                return germanFinalR.map { listOf(longVowel, it) } + listOf(listOf(longVowel + VOCALIZED_R))
-            }
-            if (rime.size >= 3 && vowelCount(rime, language) == 1) return listOf(rime)
+        if (language != "de") {
+            return if (matchMinimum(keys, language).accepts(rime, language)) listOf(rime) else emptyList()
         }
-        return if (matchMinimum(keys, language).accepts(rime, language)) listOf(rime) else emptyList()
+
+        val diphthong = germanDiphthong(rime.first())
+        if (diphthong != null) {
+            val coda = rime.drop(1)
+            return listOf(listOf(diphthong) + coda, listOf("${diphthong}̯") + coda)
+        }
+        val longVowel = germanLongVowelBeforeR(rime)
+        if (longVowel != null) {
+            return germanFinalR.map { listOf(longVowel, it) } + listOf(listOf(longVowel + VOCALIZED_R))
+        }
+        return listOf(rime)
     }
 
     fun isShortGermanRime(rime: List<String>): Boolean =
-        germanDiphthong(rime) != null || germanLongVowelBeforeR(rime) != null
+        germanDiphthong(rime.singleOrNull()) != null || germanLongVowelBeforeR(rime) != null
 
-    private fun germanDiphthong(rime: List<String>): String? =
-        rime.singleOrNull()?.removeSuffix("̯")?.takeIf { it in germanDiphthongs }
+    private fun germanDiphthong(vowel: String?): String? =
+        vowel?.removeSuffix("̯")?.takeIf { it in germanDiphthongs }
 
     private fun germanLongVowelBeforeR(rime: List<String>): String? {
         val vowel = when {

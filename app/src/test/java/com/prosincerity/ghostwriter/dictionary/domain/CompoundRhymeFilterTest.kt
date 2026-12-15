@@ -137,6 +137,30 @@ class CompoundRhymeFilterTest {
     }
 
     @Test
+    fun germanRhymeKeepsWordsWithAnUnstressedVerbPrefixAcrossInflections() {
+        val forms = listOf(
+            Triple(entry("Wehe", "/ˈveːə/"), entry("Verwehe", "/fɛɐ̯ˈveːə/"), entry("Flehe", "/ˈfleːə/")),
+            Triple(entry("Weht", "/ˈveːt/"), entry("Verweht", "/fɛɐ̯ˈveːt/"), entry("Fleht", "/ˈfleːt/")),
+            Triple(entry("Schlief", "/ˈʃliːf/"), entry("Verschlief", "/fɛɐ̯ˈʃliːf/"), entry("Rief", "/ˈʁiːf/")),
+        )
+        for ((base, prefixed, query) in forms) {
+            assertEquals(prefixed.word, emptySet<String>(), CompoundRhymeFilter.excludedWords(
+                listOf(base, prefixed), listOf(query), "de",
+            ))
+        }
+    }
+
+    @Test
+    fun germanRhymeStillOmitsACompoundWithAStressedPrefix() {
+        val splitter = GermanDecompounder { it in setOf("über", "kraft") }
+
+        assertEquals(setOf("Überkraft"), CompoundRhymeFilter.excludedWords(
+            listOf(entry("Überkraft", "/ˈyːbɐˌkʁaft/")), listOf(entry("Kraft", "/ˈkʁaft/")),
+            "de", splitter::decompound,
+        ))
+    }
+
+    @Test
     fun germanRhymeKeepsDistinctWordsSharingOnlyADiphthong() {
         val splitter = GermanDecompounder { it in setOf("ei", "drucker", "fischer") }
         val results = listOf(

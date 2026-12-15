@@ -29,8 +29,8 @@ class DictionarySearchPlanTest {
     }
 
     @Test
-    fun longInputsCannotCreateTinyRhymeStages() {
-        for (language in listOf("en", "de", "tr")) {
+    fun englishAndTurkishLongInputsCannotCreateTinyRhymeStages() {
+        for (language in listOf("en", "tr")) {
             for (ipa in listOf("/kaˈta/", "/kaˈtat/", "/ˈʃtʁap/")) {
                 val plan = DictionarySearchPlan.fromIpa(listOf(ipa), language, DictionarySearchMode.RHYME)
                 assertTrue("$language $ipa", plan.prefixes.isEmpty())
@@ -64,6 +64,24 @@ class DictionarySearchPlanTest {
     fun germanRhymeKeepsACompleteSingleVowelEndingWithAConsonantCluster() {
         assertEquals(listOf("t s ɛː"), plan(DictionarySearchMode.RHYME, "/bəˈzɛːst/").prefixes.map { it.value })
         assertEquals(listOf("t s n ɛː"), plan(DictionarySearchMode.RHYME, "/ɛɐ̯ˈvɛːnst/").prefixes.map { it.value })
+    }
+
+    @Test
+    fun germanRhymeKeepsCompleteStressedEndingsAcrossVerbForms() {
+        val endings = listOf(
+            "[ɛɐ̯ˈfleː]" to "eː", "[ɛɐ̯ˈfleːə]" to "ə eː", "[ɛɐ̯ˈfleːt]" to "t eː",
+            "[fɛɐ̯ˈliːf]" to "f iː", "[bəˈʃtʏndə]" to "ə d n ʏ", "[fɛɐ̯ˈbʊndn̩]" to "n̩ d n ʊ",
+        )
+        for ((ipa, ending) in endings) {
+            assertEquals(ipa, listOf(ending), plan(DictionarySearchMode.RHYME, ipa).prefixes.map { it.value })
+        }
+    }
+
+    @Test
+    fun germanRhymeSearchesBothSpellingsOfAStressedDiphthongBeforeConsonants() {
+        for (ipa in listOf("[fɛɐ̯ˈlaʊ̯ft]", "laʊft")) {
+            assertEquals(ipa, setOf("t f aʊ", "t f aʊ̯"), plan(DictionarySearchMode.RHYME, ipa).prefixes.map { it.value }.toSet())
+        }
     }
 
     @Test
