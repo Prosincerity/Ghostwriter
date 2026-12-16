@@ -23,12 +23,12 @@ internal object PersistentLyricsStorage {
     @Synchronized
     fun reconcile(context: Context, uri: Uri) {
         // Legacy projects migrate before merging so every archive path has a stable ID.
-        ProjectStorage.listProjects(context)
+        val root = ProjectStorage.rootDir(context)
+        ProjectStorage.migrateLegacyProjects(root)
         val archive = DocumentProjectArchive(context, uri)
-        archive.restore(ProjectStorage.rootDir(context))
-        for (id in ProjectStorage.listProjects(context)) {
-            archive.save(ProjectStorage.projectDir(context, id), Settings.getAutosaveCount(context))
-        }
+        archive.restore(root)
+        val projects = ProjectStorage.listProjects(context).map { File(root, it) }
+        archive.saveAll(projects, Settings.getAutosaveCount(context))
     }
 
     @Synchronized

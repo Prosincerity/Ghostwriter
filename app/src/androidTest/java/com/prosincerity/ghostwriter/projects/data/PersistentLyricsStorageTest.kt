@@ -71,6 +71,22 @@ class PersistentLyricsStorageTest {
         assertThrows(IllegalArgumentException::class.java) { ProjectStorage.projectDir(context, "00000000-0000-4000-8000-000000000002") }
     }
 
+    @Test fun reconciliationListsSharedProjectsOncePerPass() {
+        val drafts = List(6) { index ->
+            ProjectStorage.createProject(context, "Batch $index").also {
+                projects += it.name
+                assertTrue(ProjectStorage.saveManual(it, "unused", "lyrics $index", 3))
+            }
+        }
+        PersistentLyricsStorage.connect(context, tree)
+        val count = context.contentResolver.call(provider, "projectListings", scope, null)!!.getInt("count")
+        assertEquals("One listing for restore and one for saves", 2, count)
+
+        drafts.forEach { assertTrue(ProjectStorage.deleteProject(context, it.name)) }
+        PersistentLyricsStorage.reconcile(context, tree)
+        drafts.forEachIndexed { index, file -> assertEquals("lyrics $index", ProjectStorage.loadLatest(file)) }
+    }
+
     @Test fun missingAndDisconnectedFoldersReportSaveAndDeleteFailure() {
         val project = ProjectStorage.createProject(context, "Test Draft ${testName.methodName}")
         projects += project.name

@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 /** A local, isolated SAF fixture; never accesses the user's selected folder. */
 public class LyricArchiveTestProvider extends ContentProvider {
     public static final String AUTHORITY = "com.prosincerity.ghostwriter.test.lyric-archive";
+    private final Map<String, Integer> projectListings = new ConcurrentHashMap<>();
     private final Set<String> failedScopes = new HashSet<>();
     private final Map<String, String> faults = new HashMap<>();
     private static class DeletionGate {
@@ -64,6 +65,9 @@ public class LyricArchiveTestProvider extends ContentProvider {
         String documentId = DocumentsContract.getDocumentId(uri);
         String fault = fault(documentId);
         boolean children = uri.getLastPathSegment().equals("children");
+        if (children && documentId.endsWith("/Ghostwriter")) {
+            projectListings.merge(documentId, 1, Integer::sum);
+        }
         if ("nullChildren".equals(fault) && children) return null;
         if ("nullRoot".equals(fault) && !children) return null;
         File parent = file(documentId);
@@ -116,7 +120,13 @@ public class LyricArchiveTestProvider extends ContentProvider {
             if (extras.getBoolean("enabled")) failedScopes.add(arg); else failedScopes.remove(arg);
             return new Bundle();
         }
+        if ("projectListings".equals(method)) {
+            Bundle result = new Bundle();
+            result.putInt("count", projectListings.getOrDefault(arg + "/Ghostwriter", 0));
+            return result;
+        }
         if ("clear".equals(method)) {
+            projectListings.remove(arg + "/Ghostwriter");
             DeletionGate gate = deletionGates.remove(arg);
             if (gate != null) gate.release.countDown();
             deleteRecursively(file(arg)); failedScopes.remove(arg); faults.remove(arg); return new Bundle();

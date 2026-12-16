@@ -43,8 +43,12 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         } ?: throw IOException("Couldn't read the lyric folder")
     }
 
-    private fun directory(parent: Uri, name: String): Uri {
-        children(parent).firstOrNull { it.name == name }?.let {
+    private fun directory(
+        parent: Uri,
+        name: String,
+        existing: Entry? = children(parent).firstOrNull { it.name == name },
+    ): Uri {
+        existing?.let {
             if (!it.directory) throw IOException("$name is a file, not a folder")
             return it.uri
         }
@@ -92,19 +96,33 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
 
     private fun rememberSave(project: File, snapshot: PersistentProjectSnapshot) = synchronized(ProjectStorage) {
         // A second editor may have written a newer draft while provider I/O ran.
-        if (workingCopy(project).contentFingerprint != snapshot.contentFingerprint) return@synchronized
+        val fingerprint = snapshot.contentFingerprint
+        if (workingCopy(project).contentFingerprint != fingerprint) return@synchronized
+        if (checkpoint(project) == Checkpoint(fingerprint, snapshot.savedAt)) return@synchronized
         StagedFileWriter.writeText(File(project, ".lyric-archive.json"), JSONObject().apply {
             put("archive", archiveKey)
-            put("fingerprint", snapshot.contentFingerprint)
+            put("fingerprint", fingerprint)
             put("savedAt", snapshot.savedAt)
         }.toString())
     }
 
-    fun save(project: File, keepCount: Int) {
+    /** Reconciliation visits each UUID once. Keep the directory index local to this pass. */
+    fun saveAll(projects: List<File>, keepCount: Int) {
+        if (projects.isEmpty()) return
+        val entries = children(root).asReversed().associateBy { it.name } // First match wins, as in directory().
+        for (project in projects) {
+            save(project, keepCount) { directory(root, project.name, entries[project.name]) }
+        }
+    }
+
+    fun save(project: File, keepCount: Int) =
+        save(project, keepCount) { directory(root, project.name) }
+
+    private fun save(project: File, keepCount: Int, resolveDirectory: () -> Uri) {
         require(ProjectStorage.isProjectId(project.name))
         require(keepCount in Settings.COUNT_OPTIONS)
         val current = synchronized(ProjectStorage) { workingCopy(project) }
-        val directory = directory(root, project.name)
+        val directory = resolveDirectory()
         val previous = snapshots(directory, project.name)
         val latest = previous.firstOrNull()?.snapshot
         if (latest?.metadata == current.metadata && latest.lyrics == current.lyrics) {

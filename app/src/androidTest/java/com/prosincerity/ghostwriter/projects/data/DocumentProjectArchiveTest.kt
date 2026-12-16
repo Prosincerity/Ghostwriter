@@ -705,7 +705,10 @@ class DocumentProjectArchiveTest {
         for (index in 1..6) { draft(project, "take $index"); archive.save(project, 3) }
         val before = savedFiles(project.name).toSet()
         assertEquals(3, before.size)
+        val checkpoint = File(project, ".lyric-archive.json")
+        assertTrue(checkpoint.setLastModified(100_000L))
         archive.save(project, 3)
+        assertEquals(100_000L, checkpoint.lastModified())
         assertEquals(before, savedFiles(project.name).toSet())
         assertTrue(ProjectStorage.renameProjectDirectory(project, "New / title") != null)
         archive.save(project, 3)
