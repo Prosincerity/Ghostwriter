@@ -106,7 +106,7 @@ internal class PcmRingBuffer(
     private fun prefetch() {
         try {
             val bytes = ByteArray(pageFrames * channels * 2)
-            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             val wanted = LongArray(12)
             var nextSlot = 0
             var cachedLoop: Loop? = null
@@ -125,7 +125,8 @@ internal class PcmRingBuffer(
                                 val count = minOf(bytes.size / 2, samples.size - offset)
                                 input.readFully(bytes, 0, count * 2)
                                 buffer.clear()
-                                repeat(count) { samples[offset++] = buffer.short }
+                                buffer.get(samples, offset, count)
+                                offset += count
                             }
                             if (!closed.get()) region.set(Region(bounds.start, bounds.end, samples))
                         } else region.set(null)
@@ -166,7 +167,7 @@ internal class PcmRingBuffer(
                         input.seek(first * channels * 2)
                         input.readFully(bytes, 0, count * channels * 2)
                         buffer.clear()
-                        repeat(count * channels) { page.data[it] = buffer.short }
+                        buffer.get(page.data, 0, count * channels)
                         page.first = first
                         page.count = count
                         page.state.set(READY)

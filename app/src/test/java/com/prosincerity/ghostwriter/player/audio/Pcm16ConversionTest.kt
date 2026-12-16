@@ -10,6 +10,23 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class Pcm16ConversionTest {
+    private val conversion = Pcm16Conversion()
+
+    private fun convertBuffer(decoded: ByteBuffer, offset: Int, size: Int, time: Long, format: PcmFormat): ByteArray {
+        val count = conversion.convertBuffer(decoded, offset, size, time, format)
+        return conversion.data.copyOf(count)
+    }
+
+    @Test
+    fun smallerBuffersReuseStorageWithoutReturningStaleSamples() {
+        convertStereo(shortArrayOf(1, 2, 3, 4), 0)
+        val storage = conversion.data
+        assertArrayEquals(shortArrayOf(5, 6), readSamples(convertStereo(shortArrayOf(5, 6), 0)))
+        org.junit.Assert.assertSame(storage, conversion.data)
+        assertEquals(0, convertStereo(shortArrayOf(7, 8), -23).size)
+        org.junit.Assert.assertSame(storage, conversion.data)
+    }
+
     @Test
     fun roundedContainerDuration_preservesEveryDecodedFrame() {
         for (rate in listOf(44100, 48000, 96000)) {
@@ -45,11 +62,11 @@ class Pcm16ConversionTest {
     @Test
     fun pcm8AndFloatBuffers_convertToLittleEndianSignedSamples() {
         val unsigned = byteArrayOf(0, 64, 128.toByte(), 192.toByte(), 255.toByte())
-        val converted8 = Pcm16Conversion.convertBuffer(ByteBuffer.wrap(unsigned), 0, unsigned.size, 0,
+        val converted8 = convertBuffer(ByteBuffer.wrap(unsigned), 0, unsigned.size, 0,
             PcmFormat(1, 44100, PcmEncoding.PCM_8BIT))
         val floating = ByteBuffer.allocate(7 * 4).order(ByteOrder.LITTLE_ENDIAN)
         floatArrayOf(-2f, -1f, -0.5f, 0f, 0.5f, 1f, 2f).forEach { floating.putFloat(it) }
-        val convertedFloat = Pcm16Conversion.convertBuffer(floating, 0, floating.capacity(), 0,
+        val convertedFloat = convertBuffer(floating, 0, floating.capacity(), 0,
             PcmFormat(1, 44100, PcmEncoding.PCM_FLOAT))
 
         assertArrayEquals(shortArrayOf(-32768, -16384, 0, 16384, 32512), readSamples(converted8))
@@ -69,7 +86,7 @@ class Pcm16ConversionTest {
         val originalLimit = input.limit()
         val originalOrder = input.order()
 
-        val converted = Pcm16Conversion.convertBuffer(input, 2, samples.size * 2 + 1, 0,
+        val converted = convertBuffer(input, 2, samples.size * 2 + 1, 0,
             PcmFormat(1, 44100, PcmEncoding.PCM_16BIT))
 
         assertArrayEquals(samples, readSamples(converted))
@@ -81,7 +98,7 @@ class Pcm16ConversionTest {
     @Test
     fun emptyBuffersProduceNoSamplesForAnySupportedEncoding() {
         for (encoding in PcmEncoding.entries) {
-            val converted = Pcm16Conversion.convertBuffer(ByteBuffer.allocate(0), 0, 0, 0,
+            val converted = convertBuffer(ByteBuffer.allocate(0), 0, 0, 0,
                 PcmFormat(1, 44100, encoding))
 
             assertArrayEquals(byteArrayOf(), converted)
@@ -93,7 +110,7 @@ class Pcm16ConversionTest {
         val buffer = ByteBuffer.allocate(7).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(0.5f).put(byteArrayOf(1, 2, 3))
 
-        val converted = Pcm16Conversion.convertBuffer(buffer, 0, buffer.capacity(), 0,
+        val converted = convertBuffer(buffer, 0, buffer.capacity(), 0,
             PcmFormat(1, 44100, PcmEncoding.PCM_FLOAT))
 
         assertArrayEquals(shortArrayOf(16383), readSamples(converted))
@@ -104,7 +121,7 @@ class Pcm16ConversionTest {
         val buffer = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
             .putFloat(Float.NEGATIVE_INFINITY).putFloat(Float.NaN).putFloat(Float.POSITIVE_INFINITY)
 
-        val converted = Pcm16Conversion.convertBuffer(buffer, 0, buffer.capacity(), 0,
+        val converted = convertBuffer(buffer, 0, buffer.capacity(), 0,
             PcmFormat(1, 44100, PcmEncoding.PCM_FLOAT))
 
         assertArrayEquals(shortArrayOf(-32767, 0, 32767), readSamples(converted))
@@ -115,7 +132,7 @@ class Pcm16ConversionTest {
         val buffer = ByteBuffer.allocate(8).apply { position(1) }
         for ((offset, size) in listOf(-1 to 2, 9 to 0, 0 to 9, 2 to -3, 4 to -2)) {
             assertThrows(IllegalArgumentException::class.java) {
-                Pcm16Conversion.convertBuffer(buffer, offset, size, 0,
+                convertBuffer(buffer, offset, size, 0,
                     PcmFormat(1, 44100, PcmEncoding.PCM_16BIT))
             }
             assertEquals(1, buffer.position())
@@ -137,7 +154,7 @@ class Pcm16ConversionTest {
         buffer.putShort(999)
         samples.forEach { buffer.putShort(it) }
         buffer.putShort(999)
-        return Pcm16Conversion.convertBuffer(buffer, 2, samples.size * 2, timestamp,
+        return convertBuffer(buffer, 2, samples.size * 2, timestamp,
             PcmFormat(2, 44100, PcmEncoding.PCM_16BIT))
     }
 

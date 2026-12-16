@@ -64,6 +64,7 @@ internal object PcmBeatDecoder {
             var channels = 0
             var inputEnded = false
             var outputEnded = false
+            val conversion = Pcm16Conversion()
             val info = MediaCodec.BufferInfo()
             val progress = WaveformExtractor.DecoderProgressGuard()
             RandomAccessFile(output, "rw").use { pcm ->
@@ -103,7 +104,7 @@ internal object PcmBeatDecoder {
                                     val encoding = if (format.containsKey(MediaFormat.KEY_PCM_ENCODING))
                                         format.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                                     appendDecodedBuffer(pcm, requireNotNull(decoder.getOutputBuffer(outputIndex)),
-                                        info.offset, info.size, info.presentationTimeUs, rate, channels, encoding)
+                                        info.offset, info.size, info.presentationTimeUs, rate, channels, encoding, conversion)
                                 }
                                 outputEnded = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                             } finally {
@@ -138,6 +139,7 @@ internal object PcmBeatDecoder {
         rate: Int,
         channels: Int,
         encoding: Int,
+        conversion: Pcm16Conversion,
     ) {
         val pcmEncoding = when (encoding) {
             AudioFormat.ENCODING_PCM_16BIT -> PcmEncoding.PCM_16BIT
@@ -145,9 +147,10 @@ internal object PcmBeatDecoder {
             AudioFormat.ENCODING_PCM_8BIT -> PcmEncoding.PCM_8BIT
             else -> throw IllegalArgumentException("Unsupported decoder PCM format")
         }
-        pcm.write(Pcm16Conversion.convertBuffer(
+        val count = conversion.convertBuffer(
             decoded, offset, size, presentationTimeUs, PcmFormat(channels, rate, pcmEncoding),
-        ))
+        )
+        pcm.write(conversion.data, 0, count)
     }
 
     internal fun trimToDuration(pcm: RandomAccessFile, sampleRate: Int, channels: Int, durationUs: Long): Long {

@@ -47,7 +47,7 @@ internal object PcmSources {
         try {
             val samples = ShortArray((pcm.frames * pcm.channels).toInt())
             val bytes = ByteArray(64 * 1024)
-            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             var offset = 0
             RandomAccessFile(pcm.file, "r").use { file ->
                 while (offset < samples.size) {
@@ -55,7 +55,8 @@ internal object PcmSources {
                     val count = minOf(bytes.size / 2, samples.size - offset)
                     file.readFully(bytes, 0, count * 2)
                     buffer.clear()
-                    repeat(count) { samples[offset++] = buffer.short }
+                    buffer.get(samples, offset, count)
+                    offset += count
                 }
             }
             return MemoryPcmSource(samples, pcm.channels)

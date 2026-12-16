@@ -10,12 +10,14 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PcmBeatDecoderTest {
+    private val conversion = Pcm16Conversion()
+
     @Test fun unsupportedPcmEncoding_preservesExistingOutput() {
         val file = folder.newFile().apply { writeBytes(byteArrayOf(1, 2)) }
         RandomAccessFile(file, "rw").use { pcm ->
             assertThrows(IllegalArgumentException::class.java) {
                 PcmBeatDecoder.appendDecodedBuffer(pcm, ByteBuffer.allocate(4), 0, 4, 0,
-                    44100, 1, AudioFormat.ENCODING_INVALID)
+                    44100, 1, AudioFormat.ENCODING_INVALID, conversion)
             }
         }
         assertArrayEquals(byteArrayOf(1, 2), file.readBytes())
@@ -50,7 +52,7 @@ class PcmBeatDecoderTest {
         samples.forEach { buffer.putShort(it) }
         buffer.putShort(999)
         PcmBeatDecoder.appendDecodedBuffer(pcm, buffer, 2, samples.size * 2, timestamp,
-            44100, 2, AudioFormat.ENCODING_PCM_16BIT)
+            44100, 2, AudioFormat.ENCODING_PCM_16BIT, conversion)
     }
 
     private fun readSamples(bytes: ByteArray): ShortArray {
