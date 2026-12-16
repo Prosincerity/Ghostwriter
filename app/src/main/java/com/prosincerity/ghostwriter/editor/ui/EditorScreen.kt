@@ -28,6 +28,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,7 +82,6 @@ import java.util.concurrent.atomic.AtomicLong
  * Lyric editing, project information, and beat preparation for one project.
  * Lyrics are saved manually, on the autosave tick, on activity stop, and on exit.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
     projectTitle: String,
@@ -94,43 +94,84 @@ fun EditorScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    val projectDir = remember(projectId) { ProjectStorage.projectDir(context, projectId) }
-    var loadedLyrics by rememberSaveable(projectId) {
-        mutableStateOf(try {
-            EditorSaveQueue.process.pendingLyrics(projectDir) ?: ProjectStorage.loadLatest(projectDir)
+    val draft = rememberSaveable(projectId) { mutableStateOf<String?>(null) }
+    var project by remember(projectId) { mutableStateOf<EditorProject?>(null) }
+    LaunchedEffect(projectId) {
+        try {
+            val restored = draft.value
+            val (files, lyrics) = withContext(Dispatchers.IO) {
+                val directory = ProjectStorage.projectDir(context, projectId)
+                val lyrics = restored ?: EditorSaveQueue.process.pendingLyrics(directory)
+                    ?: ProjectStorage.loadLatest(directory)
+                val metadata = ProjectStorage.loadMetadata(directory, projectTitle)
+                EditorProject(
+                    directory, metadata, ProjectStorage.getProjectBeatFile(directory, metadata),
+                    ProjectStorage.waveformCacheDirectory(context, directory),
+                ) to lyrics
+            }
+            draft.value = lyrics
+            project = files
         } catch (_: IOException) {
-            null
-        })
-    }
-    val lyrics = loadedLyrics
-    if (lyrics == null) {
-        LaunchedEffect(projectDir) {
             onStorageFailure()
             Toast.makeText(context, "Couldn't read this project's lyrics. Existing files have been kept.", Toast.LENGTH_LONG).show()
             onBack()
         }
-        return
     }
 
+    // Install save observers only after a readable draft is available.
+    LoadedEditor(
+        project = project ?: return,
+        projectId = projectId,
+        draft = draft,
+        onBack = onBack,
+        onOpenSettings = onOpenSettings,
+        onOpenDictionary = onOpenDictionary,
+        persistLyrics = persistLyrics,
+        onStorageFailure = onStorageFailure,
+    )
+}
+
+private class EditorProject(
+    val directory: File,
+    val metadata: ProjectMetadata,
+    val beat: File?,
+    val waveformDirectory: File,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoadedEditor(
+    project: EditorProject,
+    projectId: String,
+    draft: MutableState<String?>,
+    onBack: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDictionary: () -> Unit,
+    persistLyrics: (File, Int) -> Boolean,
+    onStorageFailure: () -> Unit,
+) {
+    val context = LocalContext.current
+    val projectDir = project.directory
+    val projectTitle = project.metadata.title
+    val waveformDirectory = project.waveformDirectory
     val playback = rememberBeatPlayback(projectId, projectTitle)
     val haptics = LocalHapticFeedback.current
     val lyricTextSettings = remember(context) { AppSettings.getLyricTextSettings(context) }
     val coroutineScope = rememberCoroutineScope()
-    val waveformDirectory = remember(projectDir) { ProjectStorage.waveformCacheDirectory(context, projectDir) }
     val lyricsSession = remember(projectDir, projectTitle) { EditorLyricsSession(projectDir, projectTitle, persistLyrics) }
 
     var intervalSeconds by remember { mutableIntStateOf(AppSettings.getAutosaveIntervalSeconds(context)) }
     var keepCount by remember { mutableIntStateOf(AppSettings.getAutosaveCount(context)) }
 
     var metadata by remember(projectId) {
-        mutableStateOf(ProjectStorage.loadMetadata(projectDir, projectTitle))
+        mutableStateOf(project.metadata)
     }
     var showInfoDialog by rememberSaveable { mutableStateOf(false) }
 
     val beatPlayer = playback?.player
     var isBeatReady by remember(projectId) { mutableStateOf(false) }
     var beatFile by remember(projectId) {
-        mutableStateOf(ProjectStorage.getProjectBeatFile(projectDir, metadata))
+        mutableStateOf(project.beat)
     }
     var isImporting by remember(projectId) { mutableStateOf(false) }
     var isReassigningBeat by remember(projectId) { mutableStateOf(false) }
@@ -152,7 +193,7 @@ fun EditorScreen(
     var markerPositionToAdd by remember(projectId) { mutableStateOf<Long?>(null) }
     var markerToEdit by remember(projectId) { mutableStateOf<WaveformMarker?>(null) }
     // Read the text state directly: lifecycle callbacks can precede recomposition.
-    fun latestLyrics(): String = loadedLyrics ?: lyrics
+    fun latestLyrics(): String = checkNotNull(draft.value)
     val latestKeepCount = rememberUpdatedState(keepCount)
     val latestWaveformCancellation = rememberUpdatedState(waveformCancellation)
     fun reportStorageFailure() {
@@ -600,8 +641,8 @@ fun EditorScreen(
             )
 
             LyricsNotepad(
-                lyrics = lyrics,
-                onLyricsChange = { loadedLyrics = it },
+                lyrics = latestLyrics(),
+                onLyricsChange = { draft.value = it },
                 textSettings = lyricTextSettings,
                 modifier = Modifier
                     .fillMaxWidth()

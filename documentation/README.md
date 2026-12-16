@@ -114,7 +114,8 @@ the connected shared folder remains the explicit uninstall recovery mechanism.
 ## Playback and waveforms
 
 `BeatPlaybackService` owns `BeatPlayer` and a framework `MediaSession`.
-The editor draws before binding to the service. Unbinding leaves started
+The editor loads project files on the IO dispatcher and installs save observers
+only after loading a draft. It draws before binding to the service. Unbinding leaves started
 playback running; a foreground service and wake lock support background audio.
 Audio focus loss and headphone disconnection can pause playback.
 
@@ -172,7 +173,6 @@ the saved spacing remains available for other alignments.
 ## Known limitations
 
 - Navigation resets after process death; rotation uses `configChanges`.
-- Initial lyric reads can block the main thread.
 - Beat replacement and metadata updates are separate writes; a metadata failure
   can leave copied audio paired with old metadata.
 - Waveform extraction has no percentage progress.

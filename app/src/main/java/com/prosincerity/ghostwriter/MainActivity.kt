@@ -208,8 +208,8 @@ private fun GhostwriterApp(
                     BeatPlaybackService.forgetProject(context, title)
                     coroutineScope.launch {
                         try {
-                            EditorSaveQueue.process.awaitPending(File(ProjectStorage.rootDir(context), title))
                             val deleted = withContext(Dispatchers.IO) {
+                                EditorSaveQueue.process.awaitPending(File(ProjectStorage.rootDir(context), title))
                                 PersistentLyricsStorage.delete(context, title) && ProjectStorage.deleteProject(context, title)
                             }
                             if (deleted) {
@@ -250,9 +250,7 @@ private fun GhostwriterApp(
         )
 
         is Screen.Editor -> EditorScreen(
-            projectTitle = ProjectStorage.loadMetadata(
-                File(ProjectStorage.rootDir(context), current.projectId), current.projectId,
-            ).title,
+            projectTitle = projectSummaries[current.projectId]?.title ?: current.projectId,
             projectId = current.projectId,
             persistLyrics = persistLyrics,
             onStorageFailure = storageFailure,

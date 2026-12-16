@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -28,7 +29,8 @@ internal fun LyricsNotepad(
     modifier: Modifier = Modifier,
     textSettings: LyricTextSettings = LyricTextSettings(),
 ) {
-    val textStyle = textSettings.toTextStyle(MaterialTheme.typography.bodyLarge)
+    val baseStyle = MaterialTheme.typography.bodyLarge
+    val textStyle = remember(textSettings, baseStyle) { textSettings.toTextStyle(baseStyle) }
     TextField(
         value = lyrics,
         onValueChange = onLyricsChange,

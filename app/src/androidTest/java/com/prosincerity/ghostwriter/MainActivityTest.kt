@@ -371,6 +371,7 @@ class MainActivityTest {
             composeRule.onNodeWithText("Center").performClick()
             composeRule.onNodeWithContentDescription("Back").performClick()
 
+            waitUntilTextExists("Keep these lyrics")
             composeRule.onNodeWithText("Keep these lyrics").assertExists()
             val results = mutableListOf<TextLayoutResult>()
             composeRule.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
@@ -401,6 +402,7 @@ class MainActivityTest {
             waitUntilTextExists(projectTitle)
             composeRule.onNodeWithText("Recent").assertExists()
             composeRule.onNodeWithText(projectTitle).performClick()
+            waitUntilTextExists(projectTitle)
             composeRule.onNodeWithText(projectTitle).assertExists()
             composeRule.onNodeWithContentDescription("Back").performClick()
 

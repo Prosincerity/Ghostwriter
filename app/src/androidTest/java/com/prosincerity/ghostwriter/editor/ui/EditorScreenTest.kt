@@ -145,6 +145,34 @@ class EditorScreenTest {
     }
 
     @Test
+    fun openingEditor_resolvesProjectStorageOffMain() {
+        val title = uniqueProjectTitle("Background open")
+        val visible = mutableStateOf(true)
+        val openedOnMain = java.util.concurrent.atomic.AtomicBoolean(false)
+        val trackingContext = object : ContextWrapper(context) {
+            override fun getExternalFilesDir(type: String?): File? {
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) openedOnMain.set(true)
+                return super.getExternalFilesDir(type)
+            }
+        }
+        try {
+            composeRule.setContent {
+                val registry = checkNotNull(LocalActivityResultRegistryOwner.current)
+                CompositionLocalProvider(
+                    LocalContext provides trackingContext,
+                    LocalActivityResultRegistryOwner provides registry,
+                ) {
+                    if (visible.value) GhostwriterTheme { EditorScreen(title, {}, {}) }
+                }
+            }
+            waitUntilTextExists(title)
+            assertFalse("Project directory lookup ran on Main", openedOnMain.get())
+        } finally {
+            disposeEditorAndDeleteProject(visible, title)
+        }
+    }
+
+    @Test
     fun leavingEditor_savesOffMainAndReopeningKeepsThePendingDraft() {
         val title = uniqueProjectTitle("Pending exit save")
         val visible = mutableStateOf(true)
@@ -168,6 +196,7 @@ class EditorScreenTest {
             }
         }
         try {
+            waitUntilTextExists(title)
             composeRule.onNode(hasSetTextAction()).performTextReplacement(lyrics)
             composeRule.onNodeWithContentDescription("Back").performClick()
             composeRule.waitForIdle()
@@ -203,6 +232,7 @@ class EditorScreenTest {
             }
         }
         try {
+            waitUntilTextExists(title)
             composeRule.onNodeWithContentDescription("Project Info").performClick()
             composeRule.onNodeWithText("BPM (optional)").performTextReplacement("90")
             composeRule.onNodeWithText("Save").performClick()
@@ -243,7 +273,7 @@ class EditorScreenTest {
             }
         }
         try {
-            composeRule.waitForIdle()
+            composeRule.waitUntil(5_000) { !visible.value }
 
             composeRule.runOnIdle {
                 assertEquals(1, failures)
@@ -326,6 +356,7 @@ class EditorScreenTest {
         try {
             com.prosincerity.ghostwriter.settings.Settings.setAutosaveIntervalSeconds(context, 1)
             setEditorContent(title, visible)
+            waitUntilTextExists(title)
             composeRule.onNode(hasSetTextAction()).setEditableText("Autosaved verse")
             composeRule.mainClock.advanceTimeBy(1000)
             composeRule.waitUntil(5000) { ProjectStorage.loadLatest(project) == "Autosaved verse" }
@@ -442,6 +473,7 @@ class EditorScreenTest {
             }
 
             repeat(3) { visit ->
+                waitUntilTextExists(title)
                 composeRule.runOnIdle { assertEquals(1, connections.size) }
                 composeRule.onNodeWithText(title).assertExists()
                 composeRule.onNodeWithText("Connecting beat player…").assertExists()
@@ -640,7 +672,7 @@ class EditorScreenTest {
                 }
             }
 
-            waitUntilTextExists(projectTitle)
+            waitUntilTextExists("Import beat")
             composeRule.onNodeWithText(projectTitle).assertExists()
             composeRule.onNodeWithText("Import beat").assertExists()
             composeRule.onNodeWithText("Start writing...").assertExists()
