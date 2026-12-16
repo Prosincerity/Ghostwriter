@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -93,10 +94,12 @@ private fun GhostwriterApp(
     var storageLoading by remember { mutableStateOf(true) }
     var storageError by remember { mutableStateOf<String?>(null) }
     var deletingProjects by remember { mutableStateOf(emptySet<String>()) }
-    val versionName = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "Unknown" }
+    val versionName by produceState("Unknown", context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty().ifBlank { "Unknown" }
+        }
     }
 
     suspend fun refreshProjects() {
@@ -111,7 +114,7 @@ private fun GhostwriterApp(
 
     LaunchedEffect(context) {
         try {
-            val folder = Settings.getPersistentLyricsFolder(context)
+            val folder = withContext(Dispatchers.IO) { Settings.getPersistentLyricsFolder(context) }
             if (folder != null) {
                 try {
                     withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, folder.toUri()) }
@@ -133,7 +136,8 @@ private fun GhostwriterApp(
     // This effect runs after the editor's disposal save, so row dates include
     // the last edit made before returning home.
     LaunchedEffect(screen) {
-        if (screen == Screen.Home && storageReady) refreshProjects()
+        // Initial loading and folder connection already refresh after reconciliation.
+        if (screen == Screen.Home && storageReady && !storageLoading) refreshProjects()
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -181,12 +185,13 @@ private fun GhostwriterApp(
                 coroutineScope.launch {
                     runCatching {
                         val directory = withContext(Dispatchers.IO) {
+                            val root = ProjectStorage.rootDir(context)
                             val existing = projects.firstOrNull {
-                                ProjectStorage.loadMetadata(File(ProjectStorage.rootDir(context), it), it)
+                                ProjectStorage.loadMetadata(File(root, it), it)
                                     .title.equals(title, ignoreCase = true)
                             }
-                            if (existing != null) File(ProjectStorage.rootDir(context), existing)
-                            else ProjectStorage.createProject(context, title)
+                            if (existing != null) File(root, existing)
+                            else ProjectStorage.createProjectDirectory(root, title)
                         }
                         val saved = withContext(Dispatchers.IO) {
                             PersistentLyricsStorage.save(context, directory, Settings.getAutosaveCount(context))
