@@ -6,12 +6,25 @@ import org.junit.Test
 
 class HomeProjectRowsTest {
     @Test
+    fun onlyRequestedRowsFormatTheirEditTimes() {
+        val ids = List(1_000) { "track$it" }
+        val summaries = ids.mapIndexed { index, id -> id to ProjectSummary(id, index + 1L) }.toMap()
+        val rows = homeProjectRows(ids, summaries, emptyMap())
+        val formatted = mutableListOf<Long>()
+
+        val details = rows.take(3).map { row -> row.details { formatted += it; it.toString() } }
+
+        assertEquals(listOf(1000L, 999L, 998L), formatted)
+        assertEquals(listOf("Edited 1000", "Edited 999", "Edited 998"), details)
+    }
+
+    @Test
     fun noProjectsProducesNoRowsEvenWithUnrelatedMetadata() {
         val rows = homeProjectRows(
             emptyList(),
             mapOf("other" to ProjectSummary("Other", 1000)),
             mapOf("other" to "Other"),
-        ) { error("Unused summaries must not be formatted") }
+        )
 
         assertEquals(emptyList<HomeProjectRow>(), rows)
     }
@@ -22,19 +35,23 @@ class HomeProjectRowsTest {
             listOf("uuid", "Legacy"),
             mapOf("uuid" to ProjectSummary("Stale title", 0)),
             mapOf("uuid" to "Verse / chorus"),
-        ) { error("Undated rows must not be formatted") }
+        )
 
         assertEquals(
-            listOf(HomeProjectRow("Legacy", "Legacy", null), HomeProjectRow("uuid", "Verse / chorus", null)),
+            listOf(
+                HomeProjectRow("Legacy", "Legacy", null),
+                HomeProjectRow("uuid", "Verse / chorus", ProjectSummary("Stale title", 0)),
+            ),
             rows,
         )
+        assertEquals(listOf(null, null), rows.map { it.details { error("Undated project") } })
     }
 
     @Test
     fun summaryTitleDoesNotReplaceAMissingDisplayTitle() {
         val rows = homeProjectRows(
             listOf("project-id"), mapOf("project-id" to ProjectSummary("Metadata title", 0)), emptyMap(),
-        ) { error("Undated rows must not be formatted") }
+        )
 
         assertEquals("project-id", rows.single().title)
     }
@@ -45,21 +62,22 @@ class HomeProjectRowsTest {
             listOf("project"),
             mapOf("project" to ProjectSummary("Title", 1234, 92, "C minor")),
             emptyMap(),
-        ) { timestamp ->
+        )
+        val details = rows.single().details { timestamp ->
             assertEquals(1234L, timestamp)
             "formatted edit time"
         }
 
-        assertEquals("Edited formatted edit time · 92 BPM · C minor", rows.single().details)
+        assertEquals("Edited formatted edit time · 92 BPM · C minor", details)
     }
 
     @Test
     fun absentMusicalDetailsLeaveOnlyTheEditedTime() {
         val rows = homeProjectRows(
             listOf("project"), mapOf("project" to ProjectSummary("Title", 1)), emptyMap(),
-        ) { "date" }
+        )
 
-        assertEquals("Edited date", rows.single().details)
+        assertEquals("Edited date", rows.single().details { "date" })
     }
 
     @Test
@@ -67,9 +85,9 @@ class HomeProjectRowsTest {
         for (timestamp in listOf(0L, -1L)) {
             val rows = homeProjectRows(
                 listOf("project"), mapOf("project" to ProjectSummary("Title", timestamp, 120, "D major")), emptyMap(),
-            ) { error("Nonpositive edit times must not be formatted") }
+            )
 
-            assertEquals("120 BPM · D major", rows.single().details)
+            assertEquals("120 BPM · D major", rows.single().details { error("Nonpositive edit time") })
         }
     }
 
@@ -80,9 +98,9 @@ class HomeProjectRowsTest {
             mapOf("key" to ProjectSummary("Key", 0, key = "F minor"),
                 "tempo" to ProjectSummary("Tempo", 0, bpm = 80)),
             emptyMap(),
-        ) { error("Undated rows must not be formatted") }
+        )
 
-        assertEquals(listOf("F minor", "80 BPM"), rows.map { it.details })
+        assertEquals(listOf("F minor", "80 BPM"), rows.map { it.details { error("Undated project") } })
     }
 
     @Test
@@ -93,19 +111,19 @@ class HomeProjectRowsTest {
                 "newest" to ProjectSummary("Newest", Long.MAX_VALUE),
                 "recent" to ProjectSummary("Recent", 1000)),
             emptyMap(),
-        ) { it.toString() }
+        )
 
         assertEquals(listOf("newest", "recent", "missing", "oldest"), rows.map { it.projectId })
-        assertEquals(null, rows.first { it.projectId == "missing" }.details)
+        assertEquals(null, rows.first { it.projectId == "missing" }.details { error("No summary") })
     }
 
     @Test
     fun anEmptyKeyRetainsTheOriginalSubtitlePresence() {
         val rows = homeProjectRows(
             listOf("project"), mapOf("project" to ProjectSummary("Title", 0, key = "")), emptyMap(),
-        ) { error("Undated rows must not be formatted") }
+        )
 
-        assertEquals("", rows.single().details)
+        assertEquals("", rows.single().details { error("Undated project") })
     }
 
     @Test
@@ -113,7 +131,7 @@ class HomeProjectRowsTest {
         val rows = homeProjectRows(
             listOf("a-id", "Legacy", "z-id"), emptyMap(),
             mapOf("a-id" to "Beta", "z-id" to "alpha"),
-        ) { error("Missing summaries must not be formatted") }
+        )
 
         assertEquals(listOf("z-id", "a-id", "Legacy"), rows.map { it.projectId })
     }
@@ -121,9 +139,7 @@ class HomeProjectRowsTest {
     @Test
     fun equivalentTitlesRetainInputOrderAndDoNotMutateTheProjectList() {
         val projects = mutableListOf("second", "first")
-        val rows = homeProjectRows(projects, emptyMap(), mapOf("second" to "ALPHA", "first" to "alpha")) {
-            error("Missing summaries must not be formatted")
-        }
+        val rows = homeProjectRows(projects, emptyMap(), mapOf("second" to "ALPHA", "first" to "alpha"))
 
         assertEquals(listOf("second", "first"), rows.map { it.projectId })
         assertEquals(listOf("second", "first"), projects)

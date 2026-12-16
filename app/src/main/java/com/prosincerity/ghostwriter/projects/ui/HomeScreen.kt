@@ -93,10 +93,8 @@ internal fun HomeScreen(
     var projectToRename by remember { mutableStateOf<String?>(null) }
 
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    val recentProjects = remember(existingProjects, projectSummaries, projectTitles, dateFormat) {
-        homeProjectRows(existingProjects, projectSummaries, projectTitles) { timestamp ->
-            dateFormat.format(Date(timestamp))
-        }
+    val recentProjects = remember(existingProjects, projectSummaries, projectTitles) {
+        homeProjectRows(existingProjects, projectSummaries, projectTitles)
     }
     val projectsEnabled = lyricsFolderReady && !storageLoading
 
@@ -246,7 +244,10 @@ internal fun HomeScreen(
                                     displayTitle, style = MaterialTheme.typography.titleMedium,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                                 )
-                                (if (deleting) "Deleting…" else project.details)?.let { details ->
+                                val subtitle = if (deleting) "Deleting…" else remember(project.summary, dateFormat) {
+                                    project.details { dateFormat.format(Date(it)) }
+                                }
+                                subtitle?.let { details ->
                                     Text(
                                         details,
                                         style = MaterialTheme.typography.bodySmall,

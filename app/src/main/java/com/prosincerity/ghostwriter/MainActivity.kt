@@ -171,7 +171,7 @@ private fun GhostwriterApp(
         is Screen.Home -> HomeScreen(
             existingProjects = projects,
             projectSummaries = projectSummaries,
-            projectTitles = projectSummaries.mapValues { it.value.title },
+            projectTitles = remember(projectSummaries) { projectSummaries.mapValues { it.value.title } },
             onChooseLyricsFolder = chooseFolder,
             lyricsFolderReady = storageReady,
             storageLoading = storageLoading,
