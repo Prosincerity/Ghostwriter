@@ -45,6 +45,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.prosincerity.ghostwriter.projects.data.ProjectLyricsStorage
@@ -566,6 +570,33 @@ class EditorScreenTest {
             composeRule.waitUntil(5_000) {
                 ProjectStorage.loadLatest(projectDir) == "Written before playback connected"
             }
+        } finally {
+            disposeEditorAndDeleteProject(visible, title)
+        }
+    }
+
+    @Test
+    fun stoppedEditor_defersPlaybackPollingUntilStarted() {
+        val title = uniqueProjectTitle("Stopped clock")
+        val visible = mutableStateOf(true)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+        createAssignedBeat(title, durationMs = 5_000, cacheWaveform = true)
+        try {
+            composeRule.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+            composeRule.setContent {
+                CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                    if (visible.value) GhostwriterTheme {
+                        EditorScreen(projectTitle = title, onBack = {}, onOpenSettings = {}, onOpenDictionary = {})
+                    }
+                }
+            }
+            waitUntilTextExists("editor-fixture")
+            composeRule.mainClock.advanceTimeBy(500)
+            composeRule.onNodeWithText("0:00 / 0:00").assertExists()
+            composeRule.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            waitUntilTextExists("0:00 / 0:05")
         } finally {
             disposeEditorAndDeleteProject(visible, title)
         }

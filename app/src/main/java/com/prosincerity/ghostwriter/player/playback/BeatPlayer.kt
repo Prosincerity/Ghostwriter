@@ -51,6 +51,7 @@ class BeatPlayer(
     private var player: MediaPlayer? = null
     private var preparation: CompletableDeferred<Boolean>? = null
     private var prepared = false
+    private var preparedDurationMs = 0
     private var loadedFile: File? = null
     private var markers: List<WaveformMarker> = emptyList()
     // Retained for the loaded beat, including while MediaPlayer is audible.
@@ -148,7 +149,11 @@ class BeatPlayer(
      * Returns 0 when not prepared.
      */
     val durationMs: Int
-        get() = if (prepared) player?.duration ?: 0 else 0
+        get() = when {
+            !prepared -> 0
+            preparedDurationMs > 0 -> preparedDurationMs
+            else -> player?.duration ?: 0
+        }
 
     /**
      * Loads [beatFile] and prepares the player for playback.
@@ -193,6 +198,9 @@ class BeatPlayer(
         }
         mp.isLooping = isLooping
         mp.setVolume(volume, volume)
+        // Local beats have a fixed duration. Avoid a native call on every
+        // position poll, but keep querying if the decoder has no duration yet.
+        preparedDurationMs = mp.duration
         player = mp
         prepared = true
         loadedFile = beatFile
@@ -556,6 +564,7 @@ class BeatPlayer(
         if (loopWakeLock?.isHeld == true) loopWakeLock?.release()
         player = null
         prepared = false
+        preparedDurationMs = 0
         loadedFile = null
         val _ = runCatching { previousPlayer?.release() }
         onStateChanged()

@@ -48,6 +48,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
 import com.prosincerity.ghostwriter.player.domain.BeatPanelState
 import com.prosincerity.ghostwriter.player.domain.resolveBeatPanelState
@@ -57,6 +60,7 @@ import com.prosincerity.ghostwriter.player.playback.BeatLoopMode
 import com.prosincerity.ghostwriter.core.ui.theme.GhostButtonShape
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 
 @Composable
 internal fun BeatPlayerPanel(
@@ -100,17 +104,17 @@ internal fun BeatPlayerPanel(
         isAwaitingWaveformApproval = isAwaitingWaveformApproval,
     )
 
-    // MediaPlayer has no Compose-observable position state. Poll only while
-    // this screen owns a successfully loaded player so the waveform and clock
-    // stay in sync with playback.
-    LaunchedEffect(beatPlayer, isBeatReady, isMinimized) {
-        if (!isBeatReady || beatPlayer == null || isMinimized) return@LaunchedEffect
-
-        while (true) {
-            currentPositionMs = beatPlayer.currentPositionMs
-            durationMs = beatPlayer.durationMs
-            isPlaying = beatPlayer.isPlaying
-            delay(if (isPlaying) 33.milliseconds else 250.milliseconds)
+    // The service can keep playing while the screen and its clock are hidden.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(beatPlayer, panelState, isMinimized, lifecycle) {
+        if (panelState != BeatPanelState.Waveform || beatPlayer == null || isMinimized) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                durationMs = beatPlayer.durationMs
+                currentPositionMs = beatPlayer.currentPositionMs
+                isPlaying = beatPlayer.isPlaying
+                delay(if (isPlaying) 33.milliseconds else 250.milliseconds)
+            }
         }
     }
 

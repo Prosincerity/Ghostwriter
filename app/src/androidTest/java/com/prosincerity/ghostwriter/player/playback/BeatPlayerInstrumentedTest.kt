@@ -705,6 +705,21 @@ class BeatPlayerInstrumentedTest {
     }
 
     @Test
+    fun durationFollowsPreparedBeatThroughReplacementAndRelease() = runBlocking {
+        val player = createPlayer()
+        val first = createPcm16Wav("first-duration.wav", 1000)
+        val second = createPcm16Wav("second-duration.wav", 2000)
+        withContext(Dispatchers.Main) {
+            assertTrue(player.ensureLoaded(first))
+            assertEquals(1000, player.durationMs)
+            assertTrue(player.ensureLoaded(second))
+            assertEquals(2000, player.durationMs)
+            player.release()
+            assertEquals(0, player.durationMs)
+        }
+    }
+
+    @Test
     fun ensureLoaded_badFilesLeaveNoPlayerAndAllowRetry() = runBlocking {
         val player = createPlayer()
         val file = generatedFile("retry.wav")
