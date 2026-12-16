@@ -38,6 +38,7 @@ class BeatPlaybackService : Service() {
     lateinit var player: BeatPlayer
         private set
     private lateinit var session: MediaSession
+    private var publishedMetadata: MediaMetadata? = null
     private lateinit var audioManager: AudioManager
     private var focusRequest: AudioFocusRequest? = null
     private val focus = PlaybackFocusState()
@@ -233,6 +234,31 @@ class BeatPlaybackService : Service() {
         }
     }
 
+    /** Seeks and play/pause still update playback state without resending the artwork. */
+    private fun publishMetadataIfChanged() {
+        val title = playbackTitle
+        val subtitle = playbackSubtitle
+        val duration = player.durationMs.toLong()
+        val previous = publishedMetadata
+        if (previous != null &&
+            previous.getString(MediaMetadata.METADATA_KEY_TITLE) == title &&
+            previous.getString(MediaMetadata.METADATA_KEY_ARTIST) == subtitle &&
+            previous.getLong(MediaMetadata.METADATA_KEY_DURATION) == duration
+        ) return
+
+        val metadata = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, subtitle)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
+            .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
+            .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
+            .build()
+        session.setMetadata(metadata)
+        publishedMetadata = metadata
+    }
+
     private fun publishState() {
         if (destroying) return
         val playing = player.isPlaying
@@ -241,14 +267,7 @@ class BeatPlaybackService : Service() {
             player.isReady -> PlaybackState.STATE_PAUSED
             else -> PlaybackState.STATE_STOPPED
         }
-        session.setMetadata(MediaMetadata.Builder()
-            .putString(MediaMetadata.METADATA_KEY_TITLE, playbackTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, playbackSubtitle)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, playbackTitle)
-            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, playbackSubtitle)
-            .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
-            .putBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON, artwork)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, player.durationMs.toLong()).build())
+        publishMetadataIfChanged()
         session.setPlaybackState(PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
                 PlaybackState.ACTION_PLAY_PAUSE or

@@ -116,6 +116,36 @@ class BeatPlaybackServiceTest {
     }
 
     @Test
+    fun seeksUpdateThePositionWithoutRepublishingTrackMetadata() {
+        withService { service, _ ->
+            onMain { service.player.play() }
+            val controller = mediaController(waitForMediaNotification("Pause", "Restart", "Loop: Whole beat"))
+            val titles = mutableListOf<String>()
+            val callback = object : MediaController.Callback() {
+                override fun onMetadataChanged(metadata: MediaMetadata?) {
+                    metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)?.let(titles::add)
+                }
+            }
+            onMain { controller.registerCallback(callback) }
+            try {
+                onMain { service.setBeatTitle("First track") }
+                waitUntil { titles.lastOrNull() == "First track" }
+                onMain {
+                    titles.clear()
+                    service.player.pause()
+                    service.player.seekTo(5000)
+                }
+                waitUntil { controller.playbackState!!.position >= 5000 }
+                onMain { service.setBeatTitle("Second track") }
+                waitUntil { titles.lastOrNull() == "Second track" }
+                onMain { assertEquals(listOf("Second track"), titles) }
+            } finally {
+                onMain { controller.unregisterCallback(callback) }
+            }
+        }
+    }
+
+    @Test
     fun mediaSessionActions_restartFromPausedAndKeepLoopStateInSync() {
         withService { service, _ ->
             val player = service.player
