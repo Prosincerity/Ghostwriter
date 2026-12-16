@@ -32,6 +32,12 @@ internal object IpaKeyCodec {
     }
 
     private fun decode(field: String): String {
+        // Only escapes need a canonical re-encoding check. Raw whitespace is
+        // invalid inside a field, including tabs and non-breaking spaces.
+        if ('\\' !in field) {
+            require(field.isNotEmpty() && field.none { whitespace(it.code) }) { "Invalid dictionary IPA field" }
+            return mirror(field)
+        }
         val token = buildString {
             var i = 0
             while (i < field.length) {
@@ -52,13 +58,23 @@ internal object IpaKeyCodec {
         return mirror(token).also { require(field(it) == field) { "Invalid dictionary IPA field" } }
     }
 
-    fun tokens(key: String): List<String> =
-        if (key.isEmpty()) emptyList() else key.split(' ').asReversed().map(::decode)
+    /** The index stores fields in reverse order. Visit them without a split list. */
+    inline fun forEachToken(key: String, visit: (String) -> Unit) {
+        if (key.isEmpty()) return
+        var end = key.length
+        while (end >= 0) {
+            val space = key.lastIndexOf(' ', end - 1)
+            visit(decode(key.substring(space + 1, end)))
+            end = space
+        }
+    }
+
+    fun tokens(key: String): List<String> = buildList { forEachToken(key) { add(it) } }
 
     fun serialize(tokens: List<String>) = tokens.asReversed().joinToString(" ", transform = ::field)
 
     fun ignored(token: String): Boolean = token.singleOrNull()?.let { it in notation || whitespace(it.code) }
-        ?: languageSwitch.matches(token)
+        ?: (token.startsWith('(') && languageSwitch.matches(token))
 
     fun tokenize(ipa: String, language: String, espeak: Boolean = false, reference: String? = null): List<String> {
         val marked = reference?.trim()

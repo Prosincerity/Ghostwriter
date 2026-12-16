@@ -105,6 +105,21 @@ class IpaSearchKeysTest {
     }
 
     @Test
+    fun storedFieldsRetainStressAndIgnoreLanguageSwitchesAndEscapedSpaces() {
+        val key = IpaKeyCodec.serialize(listOf("[", "(en-us)", "ˌˈb", " ", "aɪ", "ˌ", "t", "]"))
+        assertEquals(listOf("ˌ", "ˈ", "b", "aɪ", "ˌ", "t"), IpaSearchKeys.stored(key, "").tokens)
+    }
+
+    @Test
+    fun longConsonantTailExtendsOnlyOneTierToReachBothVowels() {
+        val sounds = listOf("a", "ə") + List(100) { "t" }
+        val keys = IpaSearchKeys.Keys(sounds, "", "")
+        assertEquals(listOf(sounds), IpaSearchKeys.phonemeSuffixes(keys, "en"))
+        assertEquals(emptyList<List<String>>(), IpaSearchKeys.phonemeSuffixes(keys, "unknown"))
+        assertEquals(emptyList<List<String>>(), IpaSearchKeys.phonemeSuffixes(keys.copy(tokens = sounds.drop(2)), "en"))
+    }
+
+    @Test
     fun suffixStagesHandleOddAndEvenPhonemeCounts() {
         listOf(5 to listOf(3), 6 to listOf(4), 7 to listOf(5, 3), 8 to listOf(6, 4))
             .forEach { (count, expectedLengths) ->

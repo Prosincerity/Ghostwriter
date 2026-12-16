@@ -39,7 +39,7 @@ class IpaKeyCodecTest {
     @Test fun escapesAreDecodedOnceAndDelimitersMirrorOnlyAsWholeFields() {
         val tokens = listOf("[", "(", "\\u{20}", " ", "\u2002", "\\", "😃", "a⁽ʲ⁾", ")", "]")
         assertEquals(tokens, IpaKeyCodec.tokens(IpaKeyCodec.serialize(tokens)))
-        for (invalid in listOf(" ", " a", "a  b", "\\q", "\\u{61}", "\\u{020}", "\\u{110000}")) {
+        for (invalid in listOf(" ", " a", "a ", "a  b", "a\tb", "a\u00a0", "\u0085", "\\q", "\\u{61}", "\\u{020}", "\\u{110000}")) {
             assertThrows(IllegalArgumentException::class.java) { IpaKeyCodec.tokens(invalid) }
         }
     }

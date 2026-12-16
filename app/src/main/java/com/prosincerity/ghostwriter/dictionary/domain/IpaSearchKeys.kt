@@ -59,11 +59,13 @@ internal object IpaSearchKeys {
     /** Project whole stored fields into the stress/phoneme sequence used for matching. */
     fun stored(reversed: String, assonance: String): Keys {
         val tokens = buildList {
-            for (field in IpaKeyCodec.tokens(reversed)) {
-                if (IpaKeyCodec.ignored(field)) continue
-                val marks = field.takeWhile { it == 'ˈ' || it == 'ˌ' }
-                marks.forEach { add(it.toString()) }
-                field.drop(marks.length).takeIf(String::isNotEmpty)?.let(::add)
+            IpaKeyCodec.forEachToken(reversed) { field ->
+                if (IpaKeyCodec.ignored(field)) return@forEachToken
+                var start = 0
+                while (start < field.length && (field[start] == 'ˈ' || field[start] == 'ˌ')) {
+                    add(if (field[start++] == 'ˈ') "ˈ" else "ˌ")
+                }
+                if (start < field.length) add(field.substring(start))
             }
         }
         return Keys(tokens, reversed, assonance)
@@ -141,9 +143,9 @@ internal object IpaSearchKeys {
         val vowelIndex = if (stressIndex != null) {
             (stressIndex + 1 until tokens.size).firstOrNull { isVowel(tokens[it], language) }
         } else {
-            tokens.indices.filter { isVowel(tokens[it], language) }.singleOrNull()
+            tokens.indices.singleOrNull { isVowel(tokens[it], language) }
         } ?: return null
-        return phonemeTokens(tokens.drop(vowelIndex))
+        return phonemeTokens(tokens.subList(vowelIndex, tokens.size))
     }
 
     fun rhymeVariants(keys: Keys, language: String): List<List<String>> {
@@ -182,12 +184,12 @@ internal object IpaSearchKeys {
     /** Minimum overlap shared by phoneme-based modes, counted without stress or tone markers. */
     data class MatchMinimum(val phonemes: Int, val vowels: Int) {
         fun accepts(tokens: List<String>, language: String): Boolean =
-            phonemeTokens(tokens).size >= phonemes && vowelCount(tokens, language) >= vowels
+            tokens.count(::isPhoneme) >= phonemes && vowelCount(tokens, language) >= vowels
     }
 
     fun matchMinimum(keys: Keys, language: String): MatchMinimum {
         val vowelCount = vowelCount(keys.tokens, language)
-        val shortMonosyllable = phonemeTokens(keys).size <= 4 && vowelCount == 1
+        val shortMonosyllable = keys.tokens.count(::isPhoneme) <= 4 && vowelCount == 1
         return MatchMinimum(if (shortMonosyllable) 1 else 3, vowelCount.coerceIn(1, 2))
     }
 
@@ -195,14 +197,22 @@ internal object IpaSearchKeys {
     fun phonemeSuffixes(keys: Keys, language: String): List<List<String>> {
         val phonemes = phonemeTokens(keys)
         val minimum = matchMinimum(keys, language)
-        val minimumLength = (1..phonemes.size).firstOrNull {
-            minimum.accepts(phonemes.takeLast(it), language)
-        } ?: return emptyList()
-        if (phonemes.size <= 4) {
-            return listOf(phonemes)
+        if (language !in vowels || phonemes.size < minimum.phonemes) return emptyList()
+        // Locate the shortest eligible ending once, even for long consonant tails.
+        var start = phonemes.size
+        var needed = minimum.vowels
+        while (start > 0 && needed > 0) {
+            if (isVowel(phonemes[--start], language)) needed--
         }
-        return (phonemes.size - 2 downTo 3 step 2)
-            .map { phonemes.takeLast(maxOf(it, minimumLength)) }.distinct()
+        if (needed > 0) return emptyList()
+        if (phonemes.size <= 4) return listOf(phonemes)
+        val minimumLength = maxOf(phonemes.size - start, minimum.phonemes)
+        return buildList {
+            for (length in phonemes.size - 2 downTo 3 step 2) {
+                add(phonemes.takeLast(maxOf(length, minimumLength)))
+                if (length <= minimumLength) break
+            }
+        }
     }
 
     fun phonemeTokens(keys: Keys): List<String> = phonemeTokens(keys.tokens)
