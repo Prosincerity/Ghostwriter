@@ -151,15 +151,19 @@ internal class DictionaryInstaller(
             .takeIf(::isUsableDatabase)
     }
 
-    fun availableDatabase(language: String, source: DictionarySource): File? {
-        installedDatabase(language, source)?.let { return it }
+    fun availableDatabase(language: String, source: DictionarySource): File? =
+        openReadOnly(language, source)?.use { File(it.path) }
+
+    /** The caller owns the validated handle, including when using an older release. */
+    fun openReadOnly(language: String, source: DictionarySource): SQLiteDatabase? {
+        val current = release
+        require(language in current.languages)
         val languageDir = File(root, language)
-        return languageDir.listFiles()
-            ?.asSequence()
-            ?.filter { it.isDirectory && !it.name.startsWith(".") }
-            ?.sortedByDescending { it.name }
-            ?.map { File(it, source.fileName) }
-            ?.firstOrNull(::isUsableDatabase)
+        openIfUsable(File(languageDir, "${current.tag}/${source.fileName}"))?.let { return it }
+        return languageDir.listFiles().orEmpty()
+            .filter { it.name != current.tag && !it.name.startsWith(".") && it.isDirectory }
+            .sortedByDescending { it.name }
+            .firstNotNullOfOrNull { openIfUsable(File(it, source.fileName)) }
     }
 
     fun availableLanguages(): List<String> = release.languages.keys.filter { language ->
@@ -229,9 +233,6 @@ internal class DictionaryInstaller(
         }
     }
 
-    fun openReadOnly(language: String, source: DictionarySource): SQLiteDatabase? =
-        availableDatabase(language, source)?.let(::openValidated)
-
     private fun openValidated(file: File): SQLiteDatabase {
         // The framework's default corruption handler deletes even read-only files.
         // Removal and staged replacement belong to the installer.
@@ -251,14 +252,15 @@ internal class DictionaryInstaller(
         }
     }
 
-    private fun isUsableDatabase(file: File): Boolean {
-        if (!file.isFile) return false
+    private fun isUsableDatabase(file: File): Boolean = openIfUsable(file)?.use { true } ?: false
+
+    private fun openIfUsable(file: File): SQLiteDatabase? {
+        if (!file.isFile) return null
         return try {
-            openValidated(file).close()
-            true
+            openValidated(file)
         } catch (failure: SQLiteException) {
             android.util.Log.w("DictionaryInstaller", "Cannot use ${file.name}: ${failure.message}")
-            false
+            null
         }
     }
 }

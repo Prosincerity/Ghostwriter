@@ -114,6 +114,15 @@ class DictionaryInstallerInstrumentedTest {
         assertEquals(previous, installer.availableDatabase("en", DictionarySource.WIKTIONARY))
         assertTrue(File(context.filesDir, "dictionaries/en/upcoming").listFiles().orEmpty().isEmpty())
 
+        val selected = File(context.filesDir, "dictionaries/en/upcoming/wiktionary.db")
+        selected.writeText("incomplete")
+        val fallback = requireNotNull(installer.openReadOnly("en", DictionarySource.WIKTIONARY))
+        fallback.use {
+            assertTrue(it.isReadOnly)
+            assertEquals(previous, File(it.path))
+        }
+        assertFalse(fallback.isOpen)
+
         bytes = latest
         runBlocking { installer.install("en", DictionarySource.WIKTIONARY) }
         assertEquals(PronunciationSource.WIKTIONARY, lookup(installer, "newer", "en")?.source)
