@@ -53,12 +53,13 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
         val offset = page.toLong() * PAGE_SIZE
         fun pageResult() = DictionarySearchResult(pronunciation, matches.drop(offset.toInt()).take(PAGE_SIZE),
             matches.size.toLong() > offset + PAGE_SIZE)
-        fun reserve(match: DictionaryMatch): Boolean {
-            val words = match.components.map(GermanDecompounder::key)
-            if (words.any { it in used } || words.distinct().size != words.size) return false
-            used += words
+        fun reserve(match: DictionaryMatch) {
+            val left = GermanDecompounder.key(match.components[0])
+            val right = GermanDecompounder.key(match.components[1])
+            if (left == right || left in used || right in used) return
+            used += left
+            used += right
             matches += match
-            return true
         }
         fun identity(parts: List<String>): Boolean = parts.indices.all { index ->
             lexicon.decompound(parts[index]).last().lemma ==
@@ -68,7 +69,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             IpaSearchKeys.Keys(left.tokens + right.tokens, "", listOf(right.assonance, left.assonance)
                 .filter(String::isNotEmpty).joinToString(" "))
         } }
-        val compounds = collect(DoubleRhymePhonetics.Matcher(emptyList(), pairs))
+        val compounds = collect(DoubleRhymePhonetics.Matcher(emptyList(), pairs), forRanking = false)
         lexicon.prepare(compounds.map { it.word })
         val attested = mutableListOf<Pair<Int, DictionaryMatch>>()
         for (compound in compounds) {
@@ -82,23 +83,25 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             val rightScore = lexicon.entries(surfaces[1]).bestScore(rightMatcher) ?: continue
             attested += leftScore + rightScore to compound.copy(components = surfaces)
         }
-        attested.sortedWith(compareBy<Pair<Int, DictionaryMatch>> { it.first }
-            .thenBy { it.second.source.ordinal }.thenBy { it.second.word }.thenBy { it.second.ipa })
-            .distinctBy { GermanDecompounder.key(it.second.word) }.forEach {
-                reserve(it.second)
-                // All compounds precede free pairs. A full page plus one real result
-                // already determines both the page and hasNext, so stop here.
-                if (matches.size.toLong() > offset + PAGE_SIZE) return pageResult()
-            }
+        val ranking = compareBy<Pair<Int, DictionaryMatch>> { it.first }
+            .thenBy { it.second.source.ordinal }.thenBy { it.second.word }.thenBy { it.second.ipa }
+        attested.sortWith(ranking)
+        attested.asSequence().distinctBy { GermanDecompounder.key(it.second.word) }.forEach {
+            reserve(it.second)
+            // One lookahead determines hasNext for both compound and free-pair pages.
+            if (matches.size > offset + PAGE_SIZE) return pageResult()
+        }
 
-        fun ranked(rows: List<DictionaryMatch>, matcher: DoubleRhymePhonetics.Matcher, anchor: String): List<DictionaryMatch> = rows
-            .mapNotNull { match -> match.keys?.let(DoubleRhymePhonetics::normalized)?.let(matcher::distance)?.let { it to match } }
-            .sortedWith(compareBy<Pair<Int, DictionaryMatch>> { it.first }
-                .thenBy { it.second.source.ordinal }.thenBy { it.second.word }.thenBy { it.second.ipa })
-            .map { it.second }.distinctBy { GermanDecompounder.key(it.word) }
-            .filterNot { GermanDecompounder.key(it.word) == GermanDecompounder.key(anchor) }
-        val left = ranked(collect(leftMatcher), leftMatcher, anchors[0])
-        val right = ranked(collect(rightMatcher), rightMatcher, anchors[1])
+        suspend fun ranked(matcher: DoubleRhymePhonetics.Matcher, anchor: String): List<DictionaryMatch> {
+            val anchorKey = GermanDecompounder.key(anchor)
+            return collect(matcher, forRanking = true).mapNotNull { match ->
+                match.keys?.let(matcher::distance)?.let { it to match }
+            }.sortedWith(ranking).asSequence()
+                .map { it.second }.distinctBy { GermanDecompounder.key(it.word) }
+                .filterNot { GermanDecompounder.key(it.word) == anchorKey }.toList()
+        }
+        val left = ranked(leftMatcher, anchors[0])
+        val right = ranked(rightMatcher, anchors[1])
         val remaining = right.associateByTo(linkedMapOf()) { GermanDecompounder.key(it.word) }
         used.forEach(remaining::remove)
         // Pair the strongest remaining alternatives without constructing a Cartesian product.
@@ -118,6 +121,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
             remaining.remove(choice.key)
             reserve(DictionaryMatch("${first.word} + ${second.word}", "${first.ipa} + ${second.ipa}",
                 weakerSource(first.source, second.source), listOf(first.word, second.word)))
+            if (matches.size > offset + PAGE_SIZE) break
         }
         return pageResult()
     }
@@ -127,6 +131,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
 
     private suspend fun collect(
         matcher: DoubleRhymePhonetics.Matcher,
+        forRanking: Boolean,
     ): List<DictionaryMatch> {
         val keys = matcher.indexKeys().toList()
         if (keys.isEmpty()) return emptyList()
@@ -140,8 +145,10 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
                     "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE assonance_reversed IN (${keys.joinToString(",") { "?" }}) " +
                         "ORDER BY assonance_reversed, word, ipa", keys.toTypedArray(),
                 ) { word, candidate, candidateKeys ->
-                    if (matcher.matchesVowels(DoubleRhymePhonetics.normalized(candidateKeys))) {
-                        matches += DictionaryMatch(word, candidate, source.pronunciationSource, keys = candidateKeys)
+                    val normalized = DoubleRhymePhonetics.normalized(candidateKeys)
+                    if (matcher.matchesVowels(normalized)) {
+                        matches += DictionaryMatch(word, candidate, source.pronunciationSource,
+                            keys = if (forRanking) normalized else candidateKeys)
                     }
                 }
             }

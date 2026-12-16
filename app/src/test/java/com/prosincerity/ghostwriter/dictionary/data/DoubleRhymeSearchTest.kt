@@ -129,6 +129,20 @@ class DoubleRhymeSearchTest {
         assertTrue(result.matches.none { "Mitte" in it.components || "Tüte" in it.components })
     }
 
+    @Test fun freePairsRequireARealLookaheadForTheNextPage() = runBlocking {
+        for (size in 60..61) {
+            val rows = listOf(row("Anker", "/ˈankɐ/"), row("Bote", "/ˈboːtə/")) +
+                (1..size).flatMap { listOf(row("left$it", "/ˈʃʁankɐ/"), row("right$it", "/ˈʁoːtə/")) }
+            val search = DictionarySearch(Fixture(rows))
+            val first = search.search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
+            val second = search.search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME, 1)
+            assertEquals(60, first.matches.size)
+            assertEquals(size > 60, first.hasNext)
+            assertEquals(size - 60, second.matches.size)
+            assertFalse(second.hasNext)
+        }
+    }
+
     @Test fun pagesAreStableAndDoNotReuseComponentsAcrossPagesOrSources() = runBlocking {
         val rows = listOf(row("Anker", "/ˈankɐ/"), row("Bote", "/ˈboːtə/")) +
             (0..124).flatMap { listOf(row("links$it", "/ˈʃʁankɐ/"), row("rechts$it", "/ˈʁoːtə/")) }
