@@ -72,7 +72,7 @@ internal class DictionarySearch(
         var filtered = emptyList<DictionaryMatch>()
         fun visibleMatches(): List<DictionaryMatch> {
             if (filteredCount == matches.size) return filtered
-            val collected = matches.values.toList()
+            val collected = matches.values
             val excluded = when (mode) {
                 DictionarySearchMode.RHYME -> if (language != "de" || filterGermanCompounds) {
                     CompoundRhymeFilter.excludedWords(
@@ -88,18 +88,24 @@ internal class DictionarySearch(
                 )
                 else -> emptySet()
             }
-            filtered = collected.filterNot { it.word in excluded }
+            filtered = if (excluded.isEmpty()) collected.toList() else collected.filterNot { it.word in excluded }
             filteredCount = matches.size
             return filtered
         }
         fun enough(): Boolean {
+            // Only assonance needs to freeze earlier choices at each scan boundary.
+            // Other filters can only remove matches, so defer them until a page could be full.
+            if (mode != DictionarySearchMode.ASSONANCE && matches.size <= nextPageIndex) return false
+            if (filteredCount == matches.size) return filtered.size > nextPageIndex
             val visible = visibleMatches()
             if (mode == DictionarySearchMode.ASSONANCE) {
                 // Finalize full pages at the same scan checkpoints on every request.
                 // A later family member must not replace an already paged form and
                 // shift the offsets used by following pages. Keep one lookahead match.
                 val fullPages = (visible.size - 1).coerceAtLeast(0) / PAGE_SIZE
-                visible.take(fullPages * PAGE_SIZE).forEach { earlierPageWords += it.word }
+                for (index in 0 until fullPages * PAGE_SIZE) {
+                    earlierPageWords += visible[index].word
+                }
             }
             return visible.size > nextPageIndex
         }
@@ -107,7 +113,8 @@ internal class DictionarySearch(
             val visible = visibleMatches()
             return DictionarySearchResult(
                 pronunciation = pronunciation,
-                matches = visible.drop(firstIndex.toInt()).take(PAGE_SIZE),
+                matches = visible.subList(firstIndex.toInt().coerceAtMost(visible.size),
+                    nextPageIndex.coerceAtMost(visible.size)).toList(),
                 hasNext = visible.size > nextPageIndex,
             )
         }
@@ -156,18 +163,28 @@ internal class DictionarySearch(
         }
         scanSources { database, source ->
             if (mode == DictionarySearchMode.WORD_PREFIX) {
-                collectRows(
-                    database,
-                    "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary WHERE word LIKE ? ESCAPE '\\' " +
-                        "ORDER BY word, ipa",
-                    arrayOf("${escapeLike(normalized)}%"), normalized, source, matches, ::enough,
-                ) { true }
+                // Resume after the last spelling. Its first IPA has already won,
+                // even if more variants of the same word cross the batch boundary.
+                val pattern = "${escapeLike(normalized)}%"
+                var after = normalized
+                while (matches.size <= nextPageIndex) {
+                    val limit = (nextPageIndex + 1 - matches.size).coerceIn(PAGE_SIZE, SCAN_LIMIT)
+                    val rows = database.read(
+                        "SELECT word, ipa, ipa_reversed, assonance_reversed FROM dictionary " +
+                            "WHERE word > ? AND word LIKE ? ESCAPE '\\' ORDER BY word, ipa LIMIT $limit",
+                        arrayOf(after, pattern),
+                    ) { word, ipa, keys ->
+                        after = word
+                        matches.getOrPut(word) { DictionaryMatch(word, ipa, source, keys = keys) }
+                    }
+                    if (rows < limit) break
+                }
             } else {
                 for (searchPrefix in plan.prefixes) {
                     val suffix = requireNotNull(searchPrefix.tokens)
                     val candidates = DictionaryTokenQuery(suffix, mode == DictionarySearchMode.RHYME)
                     collectRows(database, candidates.sql, candidates.arguments, normalized, source, matches, ::enough,
-                        prepare = { lexicon?.prepare(it.map(DictionaryMatch::word)) }) { keys ->
+                        lexicon = lexicon) { keys ->
                         if (mode == DictionarySearchMode.RHYME) IpaSearchKeys.rimeTokens(keys, language) == suffix
                         else IpaSearchKeys.phonemeTokens(keys).takeLast(suffix.size) == suffix
                     }
@@ -186,22 +203,22 @@ internal class DictionarySearch(
         source: PronunciationSource,
         matches: MutableMap<String, DictionaryMatch>,
         enough: () -> Boolean,
-        prepare: suspend (List<DictionaryMatch>) -> Unit = {},
+        lexicon: DictionaryLexicon? = null,
         validIpa: (IpaSearchKeys.Keys) -> Boolean,
     ) {
         var offset = 0
         while (!enough()) {
-            val added = mutableListOf<DictionaryMatch>()
+            val added = if (lexicon != null) mutableListOf<String>() else null
             val rows = database.read("$sql LIMIT $SCAN_LIMIT OFFSET $offset", args) { candidate, ipa, keys ->
                 if (candidate != input && candidate !in matches) {
                     if (validIpa(keys)) {
                         val match = DictionaryMatch(candidate, ipa, source, keys = keys)
                         matches[candidate] = match
-                        added += match
+                        added?.add(candidate)
                     }
                 }
             }
-            prepare(added)
+            if (added != null) lexicon?.prepare(added)
             if (rows < SCAN_LIMIT) break
             offset += rows
         }

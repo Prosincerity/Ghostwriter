@@ -194,6 +194,30 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun prefixBatchBoundaryPreservesFirstVariantAndSkipsTheQuery() = withDictionaryFixture { installer ->
+        val file = File(installer.appContext.filesDir, "dictionaries/en/${installer.release.tag}/wiktionary.db")
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            fun insert(word: String, ipa: String) {
+                db.execSQL("INSERT INTO dictionary VALUES (?, ?, ?, ?)", arrayOf(word, ipa, "t æ b", "æ"))
+            }
+            insert("batch", "query")
+            repeat(60) { insert("batch${it.toString().padStart(2, '0')}", "first") }
+            insert("batch59", "second")
+            insert("batch59", "third")
+            insert("batch60", "last")
+        }
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+        val first = runBlocking { search.search("batch", "en", DictionarySearchMode.WORD_PREFIX) }
+        val second = runBlocking { search.search("batch", "en", DictionarySearchMode.WORD_PREFIX, 1) }
+        assertEquals(60, first.matches.size)
+        assertEquals("batch59", first.matches.last().word)
+        assertEquals("first", first.matches.last().ipa)
+        assertTrue(first.hasNext)
+        assertEquals(listOf("batch60"), second.matches.map { it.word })
+        assertFalse(second.hasNext)
+    }
+
+    @Test
     fun paginatesPastResultAndDatabaseScanLimits() = withDictionaryFixture { installer ->
         val file = File(installer.appContext.filesDir, "dictionaries/en/${installer.release.tag}/wiktionary.db")
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
@@ -223,8 +247,22 @@ class DictionarySearchInstrumentedTest {
         assertEquals(listOf(true, true, true, false), rhymePages.map { it.hasNext })
         assertEquals(210, rhymePages.flatMap { it.matches }.map { it.word }.toSet().size)
 
+        val installed = InstalledDictionarySearchData(installer, DictionaryPronunciations(installer) { _, _ -> null })
+        var rowsRead = 0
+        val prefixSearch = DictionarySearch(object : DictionarySearchData by installed {
+            override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
+                installed.withSource(language, source) { database ->
+                    scan(DictionarySearchRows { sql, args, onRow ->
+                        database.read(sql, args, onRow).also { rowsRead += it }
+                    })
+                }
+            }
+        })
         val prefixPages = (0..3).map { page ->
-            runBlocking { search.search("rhyme", "en", DictionarySearchMode.WORD_PREFIX, page) }
+            rowsRead = 0
+            val result = runBlocking { prefixSearch.search("rhyme", "en", DictionarySearchMode.WORD_PREFIX, page) }
+            if (page == 0) assertEquals("One full page and a lookahead", 61, rowsRead)
+            result
         }
         assertEquals(listOf(60, 60, 60, 25), prefixPages.map { it.matches.size })
         assertEquals(205, prefixPages.flatMap { it.matches }.map { it.word }.toSet().size)

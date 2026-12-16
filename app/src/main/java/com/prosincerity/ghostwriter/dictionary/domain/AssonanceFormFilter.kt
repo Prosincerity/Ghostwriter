@@ -18,14 +18,13 @@ internal object AssonanceFormFilter {
             val spelling = entry.word.lowercase(locale)
             Pronounced(entry, spelling, keys.assonance, IpaSearchKeys.phonemeTokens(keys), index)
         }
-        val byIndex = pronounced.associateBy { it.index }
         val root = PrefixNode()
         pronounced.forEach { candidate ->
             var node = root
             candidate.spelling.forEach { letter ->
                 node = node.children.getOrPut(letter) { PrefixNode() }
             }
-            node.entries += candidate.index
+            node.entries += candidate
         }
         val parents = IntArray(results.size) { it }
         val exactExtensions = IntArray(results.size)
@@ -41,9 +40,8 @@ internal object AssonanceFormFilter {
             var node = root
             for (letter in candidate.spelling) {
                 node = node.children.getValue(letter)
-                for (baseIndex in node.entries) {
-                    if (baseIndex == candidate.index) continue
-                    val base = byIndex.getValue(baseIndex)
+                for (base in node.entries) {
+                    if (base === candidate) continue
                     val shortInfinitive = language == "de" &&
                         (candidate.spelling == "tun" || candidate.spelling == "sein") &&
                         base.spelling == candidate.spelling.dropLast(1)
@@ -60,6 +58,7 @@ internal object AssonanceFormFilter {
         val families = pronounced.groupBy { representative(it.index) }
         val excluded = mutableSetOf<String>()
         for (family in families.values) {
+            if (family.size == 1) continue
             // Full pages have already selected these forms. New rows may join
             // families, but must not remove a word from an earlier page.
             if (family.any { it.entry.word in preservedWords }) {
@@ -105,7 +104,7 @@ internal object AssonanceFormFilter {
 
     private class PrefixNode {
         val children = mutableMapOf<Char, PrefixNode>()
-        val entries = mutableListOf<Int>()
+        val entries = mutableListOf<Pronounced>()
     }
 
     private fun compatible(base: Pronounced, candidate: Pronounced, language: String): Boolean {
