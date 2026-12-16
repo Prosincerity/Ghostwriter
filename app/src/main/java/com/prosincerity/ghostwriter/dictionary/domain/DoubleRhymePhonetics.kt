@@ -2,17 +2,29 @@ package com.prosincerity.ghostwriter.dictionary.domain
 
 /** Two independent rimes; vowel agreement admits the loose rhymes used in rap. */
 internal object DoubleRhymePhonetics {
-    private val syllabicConsonant = Regex("([nlm])̩")
+    private val syllabicConsonants = setOf("n̩", "l̩", "m̩")
+
+    private fun needsNormalization(text: String) = '̯' in text || 'ɑ' in text
     fun keys(ipa: String): IpaSearchKeys.Keys? =
         IpaSearchKeys.fromIpa(ipa, "de")?.let(::normalized)
 
     /** Treat syllabic consonants as schwa + consonant for German loose rhymes only. */
     fun normalized(keys: IpaSearchKeys.Keys): IpaSearchKeys.Keys {
-        val tokens = keys.tokens.flatMap { field ->
-            val token = field.replace("̯", "").replace('ɑ', 'a')
-            if (syllabicConsonant.matches(token)) listOf("ə", token.take(1)) else listOf(token)
+        if (!needsNormalization(keys.assonance) &&
+            keys.tokens.none { needsNormalization(it) || it in syllabicConsonants }) return keys
+
+        var expanded = false
+        val tokens = buildList {
+            for (field in keys.tokens) {
+                val token = if (needsNormalization(field)) field.replace("̯", "").replace('ɑ', 'a') else field
+                if (token in syllabicConsonants) {
+                    add("ə")
+                    add(token.take(1))
+                    if (field in syllabicConsonants) expanded = true
+                } else add(token)
+            }
         }
-        val vowels = if (keys.tokens.any(syllabicConsonant::matches)) {
+        val vowels = if (expanded) {
             tokens.asReversed().map { IpaSearchKeys.assonance(it, "de", false) }.filter(String::isNotEmpty).joinToString(" ")
         } else keys.assonance.replace("̯", "").replace('ɑ', 'a')
         return keys.copy(tokens = tokens, assonance = vowels)
@@ -48,17 +60,20 @@ internal object DoubleRhymePhonetics {
         fun indexKeys() = indexVariants(vowelKeys)
         fun matchesVowels(candidate: String): Boolean = profile(candidate)?.vowels in vowelKeys
         fun matchesVowels(candidate: IpaSearchKeys.Keys) = candidate.assonance in vowelKeys
-        fun distance(candidate: String): Int? = profile(candidate)?.let(::distance)
-        fun distance(candidate: IpaSearchKeys.Keys): Int? = distance(profile(candidate))
+        fun distance(candidate: String): Int? = profile(candidate)?.let { distance(it.vowels, it.rime) }
+        fun distance(candidate: IpaSearchKeys.Keys): Int? =
+            distance(candidate.assonance, IpaSearchKeys.rimeTokens(candidate, "de"))
 
-        private fun distance(other: Profile): Int? {
-            if (other.rime == null) return null
+        private fun distance(vowels: String, rime: List<String>?): Int? {
+            if (rime == null) return null
             var best: Int? = null
             for (query in queries) {
-                if (query.vowels != other.vowels || query.rime == null) continue
-                if (!query.minimum.accepts(query.rime, "de") || !query.minimum.accepts(other.rime, "de")) continue
-                if (query.rime == other.rime) return 0
-                val score = if (query.devoiced == other.devoiced) 1 else 2
+                if (query.vowels != vowels || query.rime == null) continue
+                if (!query.minimum.accepts(query.rime, "de") || !query.minimum.accepts(rime, "de")) continue
+                if (query.rime == rime) return 0
+                val devoiced = query.devoiced
+                val score = if (devoiced != null && devoiced.size == rime.size &&
+                    rime.indices.all { devoiced[it] == devoice(rime[it]) }) 1 else 2
                 if (best == null || score < best) best = score
             }
             return best

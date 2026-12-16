@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DoubleRhymePhoneticsTest {
+    @Test fun storedCandidatesAgreeWithParsedScoresAcrossVariants() {
+        val matcher = DoubleRhymePhonetics.Matcher(listOf("/ˈbandə/", "/ˈblaɪbə/"))
+        for (ipa in listOf("/ˈʃandə/", "/ˈkantə/", "/ˈkapə/", "/ˈblaɪ̯bə/", "/ˈzaɪtn̩/", "nˈɑːmə", "/ˈbʊntə/")) {
+            val stored = requireNotNull(IpaSearchKeys.fromIpa(ipa, "de"))
+            val normalized = DoubleRhymePhonetics.normalized(stored)
+            assertEquals(ipa, matcher.distance(ipa), matcher.distance(normalized))
+        }
+    }
+
+    @Test fun normalizingStoredSyllabicConsonantsRestoresEachSchwa() {
+        val stored = IpaSearchKeys.Keys(listOf("ɑ", "l̩", "m̩", "n̩"), "", "ɑ")
+        val normalized = DoubleRhymePhonetics.normalized(stored)
+        assertEquals(listOf("a", "ə", "l", "ə", "m", "ə", "n"), normalized.tokens)
+        assertEquals("ə ə ə a", normalized.assonance)
+    }
+
     @Test fun multiVowelAnchorsRejectSingleVowelCandidates() {
         val matcher = DoubleRhymePhonetics.Matcher(listOf("/ˈbandə/"))
 
