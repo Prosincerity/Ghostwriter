@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.locks.LockSupport
 
 /** AOSP push output with a lock-free render path and a separate disk-prefetch worker. */
 internal class SmoothLoopPlayback(
@@ -64,12 +65,25 @@ internal class SmoothLoopPlayback(
         }
     }
 
+    private val worker = Thread(::stream, "Beat loop audio").apply { isDaemon = true }
+
     init {
         val initial = bounds.get()
         source.prepareLoop(initial.start, initial.end, initial.enabled)
         source.requestFrame(initialPositionFrame)
         main.post(publish)
-        Thread(::stream, "Beat loop audio").apply { isDaemon = true; start() }
+        worker.start()
+    }
+
+    private fun send(command: Transport) {
+        transport.set(command)
+        LockSupport.unpark(worker)
+    }
+
+    // An idle or fully primed track has no work until a transport command arrives.
+    // Recheck the command before parking, including after a spurious wakeup.
+    private fun awaitCommand(command: Transport) {
+        while (!closed.get() && transport.get() === command) LockSupport.park()
     }
 
     /** Fill the paused output before a timed handoff; the old player stays audible. */
@@ -78,7 +92,7 @@ internal class SmoothLoopPlayback(
         source.setPlaying(true)
         val next = Transport.create(msToFrame(positionMs), old.seekVersion + 1, false,
             priming = true, continuation = true)
-        transport.set(next)
+        send(next)
         return next.seekVersion
     }
 
@@ -87,8 +101,10 @@ internal class SmoothLoopPlayback(
         val old = transport.get()
         if (closed.get() || failure != null || primedVersion.get() != version ||
             old.seekVersion != version || !old.priming) return false
-        return transport.compareAndSet(old, Transport.create(old.frame, version, true,
+        val started = transport.compareAndSet(old, Transport.create(old.frame, version, true,
             continuation = true))
+        if (started) LockSupport.unpark(worker)
+        return started
     }
 
     fun play() {
@@ -96,20 +112,20 @@ internal class SmoothLoopPlayback(
         val old = transport.get()
         val restart = old.finished || msToFrame(currentPositionMs) >= pcm.frames
         val start = if (bounds.get().enabled) bounds.get().start else 0
-        transport.set(Transport.create(if (restart) start else old.frame, old.seekVersion + if (restart) 1 else 0, true,
+        send(Transport.create(if (restart) start else old.frame, old.seekVersion + if (restart) 1 else 0, true,
             continuation = !restart && old.continuation))
     }
 
     fun pause() {
         source.setPlaying(false)
         val old = transport.get()
-        if (!old.finished) transport.set(Transport.create(old.frame, old.seekVersion, false, continuation = old.continuation))
+        if (!old.finished) send(Transport.create(old.frame, old.seekVersion, false, continuation = old.continuation))
     }
 
     fun seekTo(positionMs: Int, continueFromCurrentPosition: Boolean = false) {
         val old = transport.get()
         currentPositionMs = positionMs
-        transport.set(Transport.create(msToFrame(positionMs), old.seekVersion + 1, old.playing,
+        send(Transport.create(msToFrame(positionMs), old.seekVersion + 1, old.playing,
             continuation = continueFromCurrentPosition))
     }
 
@@ -121,7 +137,11 @@ internal class SmoothLoopPlayback(
     }
 
     fun setVolume(value: Float) { volume = value }
-    fun close() { closed.set(true); main.removeCallbacks(publish) }
+    fun close() {
+        closed.set(true)
+        LockSupport.unpark(worker)
+        main.removeCallbacks(publish)
+    }
     private fun msToFrame(ms: Int): Long = ms.toLong() * pcm.sampleRate / 1000
     private fun makeBounds(range: MarkerLoopFrames?, looping: Boolean): PcmLoopBounds {
         val start = range?.start ?: 0
@@ -204,10 +224,10 @@ internal class SmoothLoopPlayback(
                 if (transport.get().seekVersion == seekVersion) currentPositionMs = (position * 1000 / pcm.sampleRate).toInt()
                 if (position < previousPosition) signal(CHANGED)
                 previousPosition = position
-                if (!command.playing && !command.priming) { Thread.sleep(10); continue }
+                if (!command.playing && !command.priming) { awaitCommand(command); continue }
                 if (primed && !playing) {
                     if (command.playing) { output.play(); playing = true }
-                    else { Thread.sleep(2); continue }
+                    else { awaitCommand(command); continue }
                 }
                 (source as? PcmRingBuffer)?.failure?.let { throw it }
                 if (pendingOffset == pendingSamples) {

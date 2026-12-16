@@ -23,6 +23,30 @@ class SmoothLoopPlaybackTest {
     @get:Rule val folder = TemporaryFolder(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir)
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
 
+    @Test fun pausedOutput_processesSeekAndClosesWithoutStarting() {
+        val requested = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val source = object : PcmSource by MemoryPcmSource(ShortArray(8000), 1) {
+            override fun requestFrame(frame: Long) {
+                if (frame == 4000L) requested.countDown()
+            }
+            override fun close() { released.countDown() }
+        }
+        lateinit var playback: SmoothLoopPlayback
+        instrumentation.runOnMainSync {
+            playback = playback(source, null, false) { throw it }
+        }
+        try {
+            instrumentation.runOnMainSync { playback.seekTo(500) }
+            assertTrue(requested.await(5, TimeUnit.SECONDS))
+            assertFalse(playback.isPlaying)
+            assertEquals(500, playback.currentPositionMs)
+        } finally {
+            instrumentation.runOnMainSync { playback.close() }
+            assertTrue(released.await(5, TimeUnit.SECONDS))
+        }
+    }
+
     @Test fun pausedAndClosedOutput_rejectsPreparedStart() {
         val source = ObservedSource(MemoryPcmSource(ShortArray(8000), 1))
         val primed = CountDownLatch(1)
