@@ -268,9 +268,9 @@ class PcmLoopRendererTest {
         val bounds = AtomicReference(PcmLoopBounds.create(10, 3000, true, 48000))
         val renderer = PcmLoopRenderer(source(2, 5000), bounds, 128, noEvents)
         val samples = ShortArray(256)
-        // Warm the counter calls and the measured loop at the same call sites,
-        // not just render(): first-use JVM work must stay outside the assertion.
-        repeat(20) { allocatedWhileRendering(bean, renderer, samples) }
+        // Give tiered compilation time to settle on busy test workers. Warm the
+        // renderer, the loop and the counter at the same call sites used below.
+        repeat(200) { allocatedWhileRendering(bean, renderer, samples) }
 
         assertEquals("Audio rendering must not allocate", 0L, allocatedWhileRendering(bean, renderer, samples))
     }
@@ -299,10 +299,8 @@ class PcmLoopRendererTest {
         renderer: PcmLoopRenderer,
         samples: ShortArray,
     ): Long {
-        @Suppress("DEPRECATION") // getId works on every supported build JDK.
-        val thread = Thread.currentThread().id
-        val before = bean.getThreadAllocatedBytes(thread)
+        val before = bean.currentThreadAllocatedBytes
         repeat(1000) { renderer.render(samples) }
-        return bean.getThreadAllocatedBytes(thread) - before
+        return bean.currentThreadAllocatedBytes - before
     }
 }
