@@ -6,6 +6,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DoubleRhymeSearchTest {
+    @Test fun bestPronunciationWinsBeforeSourceAndSpellingTies() = runBlocking {
+        val wiki = listOf(row("Bande", "/ˈbandə/"), row("Bote", "/ˈboːtə/"),
+            row("Kante", "/ˈkantə/"), row("Note", "/ˈnoːtə/"))
+        val generated = listOf(row("kante", "/ˈkandə/"), row("note", "/ˈnoːtə/"))
+
+        val result = DictionarySearch(Fixture(wiki, generated)).search("Bande Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
+
+        val match = result.matches.single()
+        assertEquals("kante + Note", match.word)
+        assertEquals("/ˈkandə/ + /ˈnoːtə/", match.ipa)
+        assertEquals(PronunciationSource.ESPEAK_DATABASE, match.source)
+    }
+
     @Test fun rejectsWeakAnchorsInCompoundsAndFreePairsAcrossSources() = runBlocking {
         val rows = listOf(
             row("Bande", "/ˈbandə/"), row("Bote", "/ˈboːtə/"),
@@ -86,6 +99,12 @@ class DoubleRhymeSearchTest {
         assertEquals(60, result.matches.size)
         assertTrue(result.hasNext)
         assertEquals("Three buckets across two sources need six indexed scans", 6, candidateReads)
+
+        candidateReads = 0
+        val repeated = DictionarySearch(data).search("Anker Anker", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals(60, repeated.matches.size)
+        assertEquals(120, repeated.matches.flatMap { it.components }.distinct().size)
+        assertEquals("Identical anchors share one standalone scan per source", 4, candidateReads)
     }
     private fun row(word: String, ipa: String) = DictionaryMatch(word, ipa, PronunciationSource.WIKTIONARY)
     private val street = listOf(
