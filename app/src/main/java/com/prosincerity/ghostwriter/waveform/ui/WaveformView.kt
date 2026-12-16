@@ -60,6 +60,7 @@ import com.prosincerity.ghostwriter.core.ui.theme.GhostBorder
 import com.prosincerity.ghostwriter.core.ui.theme.GhostPrimary
 import com.prosincerity.ghostwriter.core.ui.theme.GhostSecondary
 import com.prosincerity.ghostwriter.core.ui.theme.GhostText
+import java.util.TreeSet
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -197,11 +198,13 @@ fun WaveformView(
                     // Match drawText's original available-space wrapping, including
                     // labels moving near the right edge during a drag preview.
                     val drawingLabels = markerLabels.mapIndexed { index, label ->
+                        val x = drawingMarkerXs[index]
+                        if (x < markerMinX || x > size.width) return@mapIndexed null
                         textMeasurer.measure(
                             text = label.layout.layoutInput.text,
                             style = label.layout.layoutInput.style,
                             constraints = Constraints(
-                                maxWidth = ceil(size.width - drawingMarkerXs[index] - labelPadding)
+                                maxWidth = ceil(size.width - x - labelPadding)
                                     .toInt().coerceAtLeast(0),
                                 maxHeight = ceil(size.height).toInt().coerceAtLeast(0),
                             ),
@@ -236,25 +239,24 @@ fun WaveformView(
                         for (index in markerLabels.indices) {
                             val label = markerLabels[index]
                             val markerX = drawingMarkerXs[index]
-                            if (markerX >= markerMinX && markerX <= size.width) {
-                                drawLine(
-                                    color = label.color,
-                                    start = Offset(markerX, 0f),
-                                    end = Offset(markerX, size.height),
-                                    strokeWidth = strokeWidth,
-                                )
-                                drawLine(
-                                    color = label.color,
-                                    start = Offset(markerX, markerTickY),
-                                    end = Offset(markerX + markerTickLength, markerTickY),
-                                    strokeWidth = markerTickWidth,
-                                    cap = StrokeCap.Square,
-                                )
-                                drawText(
-                                    textLayoutResult = drawingLabels[index],
-                                    topLeft = Offset(markerX + labelPadding, 0f),
-                                )
-                            }
+                            val layout = drawingLabels[index] ?: continue
+                            drawLine(
+                                color = label.color,
+                                start = Offset(markerX, 0f),
+                                end = Offset(markerX, size.height),
+                                strokeWidth = strokeWidth,
+                            )
+                            drawLine(
+                                color = label.color,
+                                start = Offset(markerX, markerTickY),
+                                end = Offset(markerX + markerTickLength, markerTickY),
+                                strokeWidth = markerTickWidth,
+                                cap = StrokeCap.Square,
+                            )
+                            drawText(
+                                textLayoutResult = layout,
+                                topLeft = Offset(markerX + labelPadding, 0f),
+                            )
                         }
                     }
                 },
@@ -271,9 +273,10 @@ fun WaveformView(
 
         // Each marker gets a transparent hit target. This keeps its gestures
         // separate from the waveform's seek and pan gestures underneath.
-        val markerXs = markers.map {
-            viewport.positionToX(it.positionMs, durationMs, viewportWidthPx)
+        val markerXs = remember(markers, viewport, durationMs, viewportWidthPx) {
+            markers.map { viewport.positionToX(it.positionMs, durationMs, viewportWidthPx) }
         }
+        val markerLines = remember(markerXs) { TreeSet(markerXs) }
         markers.forEachIndexed { index, marker ->
             val label = markerLabels[index]
             // Keep this target at the marker's pre-drag position. Moving the
@@ -282,7 +285,7 @@ fun WaveformView(
             val markerX = markerXs[index]
             val labelSize = label.layout.size
             val hitBounds = waveformMarkerHitBounds(
-                markerX, markerHitRadiusPx, labelSize.width.toFloat(), markerLabelPaddingPx, markerXs,
+                markerX, markerHitRadiusPx, labelSize.width.toFloat(), markerLabelPaddingPx, markerLines,
             )
             val overlayLeftPx = hitBounds.start.roundToInt().toFloat()
             val overlayWidthPx = (hitBounds.endInclusive.roundToInt() - overlayLeftPx).coerceAtLeast(1f)
