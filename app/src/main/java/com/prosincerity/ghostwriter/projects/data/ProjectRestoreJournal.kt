@@ -18,8 +18,7 @@ internal class ProjectRestoreJournal(private val project: File, private val arch
     }
 
     private fun signature(bytes: ByteArray, modifiedAt: Long?): String {
-        val hash = MessageDigest.getInstance("SHA-256").digest(bytes)
-            .joinToString("") { "%02x".format(it) }
+        val hash = MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
         return if (modifiedAt == null) hash else "$hash:$modifiedAt"
     }
 

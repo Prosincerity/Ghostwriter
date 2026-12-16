@@ -81,7 +81,7 @@ internal suspend fun unpackDictionaryArchive(
             }
         }
     }
-    val actual = digest.digest().joinToString("") { "%02x".format(it) }
+    val actual = digest.digest().toHexString()
     check(actual == asset.sha256) { "Dictionary archive SHA-256 does not match the release" }
     check(compressedBytes == asset.sizeBytes) { "Dictionary archive size does not match the release" }
 }

@@ -9,6 +9,14 @@ class PersistentProjectSnapshotTest {
     private val snapshot = PersistentProjectSnapshot(id, 1234L,
         ProjectMetadata("Verse / chorus", notes = "Notes 🎵", createdAt = 1000L, updatedAt = 1234L).toJsonObject().toString(), "字\nVerse 🎵\u0000")
 
+    @Test fun formatOneChecksumsMatchExistingUnicodeDrafts() {
+        val draft = snapshot.copy(metadata = """{"title":"Verse"}""")
+        assertEquals("830c08c67e183ccf756d8aae008ed06a52bcf5cd895271b7c795b0074e92003a",
+            JSONObject(draft.encode()).getString("checksum"))
+        assertEquals("6a118d27d054170ceb34f12246f17f10598393e09bbac576a431fae3dec8dc32",
+            draft.contentFingerprint)
+    }
+
     @Test fun roundTripPreservesEmptyAndUnicodeLyricsAndCompleteMetadata() {
         assertEquals(snapshot, PersistentProjectSnapshot.decode(snapshot.encode(), id))
         val empty = snapshot.copy(lyrics = "")

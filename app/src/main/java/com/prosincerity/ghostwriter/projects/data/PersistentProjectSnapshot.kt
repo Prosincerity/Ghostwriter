@@ -26,12 +26,13 @@ internal data class PersistentProjectSnapshot(
     private fun digest(values: List<String>): String {
         // Length prefixes avoid ambiguity when lyrics or notes contain delimiters.
         val digest = MessageDigest.getInstance("SHA-256")
+        val length = java.nio.ByteBuffer.allocate(Int.SIZE_BYTES)
         for (value in values) {
             val bytes = value.toByteArray(Charsets.UTF_8)
-            digest.update(java.nio.ByteBuffer.allocate(4).putInt(bytes.size).array())
+            digest.update(length.putInt(0, bytes.size).array())
             digest.update(bytes)
         }
-        return digest.digest().joinToString("") { "%02x".format(it) }
+        return digest.digest().toHexString()
     }
 
     companion object {
