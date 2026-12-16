@@ -45,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -53,7 +52,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.prosincerity.ghostwriter.dictionary.data.DictionaryInstaller
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearch
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchMode
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchResult
@@ -74,15 +72,13 @@ internal fun DictionaryScreen(
     BackHandler(onBack = onBack)
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val context = LocalContext.current
-    val installer = remember(context) { DictionaryInstaller(context) }
-    val repository = remember(installer) { DictionarySearch(installer) }
+    val installer = rememberDictionaryInstaller()
+    val searchAction = search ?: remember(installer) { installer?.let { DictionarySearch(it)::search } }
     val discoveredLanguages by produceState<List<String>?>(null, installer, installedLanguages) {
-        value = installedLanguages ?: withContext(Dispatchers.IO) { installer.availableLanguages() }
+        value = installedLanguages ?: installer?.let { withContext(Dispatchers.IO) { it.availableLanguages() } }
     }
     val checkingDictionaries = installedLanguages == null && discoveredLanguages == null
     val availableLanguages = installedLanguages ?: discoveredLanguages.orEmpty()
-    val searchAction = search ?: repository::search
     val scope = rememberCoroutineScope()
     var word by rememberSaveable { mutableStateOf("") }
     var selectedLanguage by rememberSaveable { mutableStateOf("en") }
@@ -102,7 +98,7 @@ internal fun DictionaryScreen(
 
     fun submit(requestedPage: Int = 0) {
         val input = word.trim()
-        if (input.isEmpty() || language !in availableLanguages) return
+        if (searchAction == null || input.isEmpty() || language !in availableLanguages) return
         keyboard?.hide()
         focusManager.clearFocus()
         searchSession.submit(requestedPage) {

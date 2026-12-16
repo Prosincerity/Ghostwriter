@@ -1,11 +1,17 @@
 package com.prosincerity.ghostwriter.dictionary.ui
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -27,7 +33,10 @@ import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchMode
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchResult
 import com.prosincerity.ghostwriter.dictionary.data.PronunciationResult
 import com.prosincerity.ghostwriter.dictionary.data.PronunciationSource
+import com.prosincerity.ghostwriter.dictionary.data.withDictionaryTestContext
 import com.prosincerity.ghostwriter.core.ui.theme.GhostwriterTheme
+import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,6 +50,29 @@ import kotlin.coroutines.suspendCoroutine
 @RunWith(AndroidJUnit4::class)
 class DictionaryScreenTest {
     @get:Rule val composeRule = createComposeRule()
+
+    @Test
+    fun discoveryOpensDictionaryStorageOffMainThread() = withDictionaryTestContext { base ->
+        val firstAccess = AtomicReference<Thread>()
+        val context = object : ContextWrapper(base) {
+            override fun getApplicationContext(): Context = this
+            override fun getFilesDir(): File {
+                firstAccess.compareAndSet(null, Thread.currentThread())
+                return base.filesDir
+            }
+        }
+        composeRule.setContent {
+            CompositionLocalProvider(LocalContext provides context) {
+                GhostwriterTheme {
+                    DictionaryScreen(onBack = {}, onOpenDownloads = {})
+                }
+            }
+        }
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onNodeWithText("No rhyme dictionaries are installed").isDisplayed()
+        }
+        assertTrue("Expected storage access off main", checkNotNull(firstAccess.get()) != Looper.getMainLooper().thread)
+    }
 
     @Test
     fun germanDoubleRhymeAcceptsAPhraseAndDisplaysCompoundParts() {

@@ -36,7 +36,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.prosincerity.ghostwriter.dictionary.data.DictionaryInstaller
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySource
@@ -55,8 +54,7 @@ private enum class InstalledSource { MISSING, UNUSABLE, OUTDATED, CURRENT }
 @Composable
 fun DictionaryDownloadsScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    val context = LocalContext.current
-    val installer = remember(context) { DictionaryInstaller(context) }
+    val installer = rememberDictionaryInstaller()
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("Rhyme dictionary downloads") },
@@ -67,14 +65,16 @@ fun DictionaryDownloadsScreen(onBack: () -> Unit) {
             },
         )
     }) { padding ->
-        DictionaryDownloads(
-            installer = installer,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        )
+        val modifier = Modifier
+            .fillMaxWidth()
+            .padding(padding)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+        if (installer == null) {
+            Text("Checking installed dictionaries…", modifier)
+        } else {
+            DictionaryDownloads(installer, modifier)
+        }
     }
 }
 
