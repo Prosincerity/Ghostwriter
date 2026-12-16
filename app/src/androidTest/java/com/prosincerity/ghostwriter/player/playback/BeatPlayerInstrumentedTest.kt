@@ -10,6 +10,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRole
 import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -655,7 +659,64 @@ class BeatPlayerInstrumentedTest {
         BeatPlayer().also { beatPlayer = it; it.setLoopMode(mode) }
 
     @Test
-    fun ensureLoaded_sameBeat_keepsPlaybackAndPosition() {
+    fun ensureLoaded_readsFileOffMainAndPublishesReadyOnMain() = runBlocking {
+        val wav = createPcm16Wav("editor-prepare.wav", 1000)
+        val checkedOnMain = java.util.concurrent.atomic.AtomicBoolean(false)
+        val tracked = object : File(wav.path) {
+            override fun isFile(): Boolean {
+                if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) checkedOnMain.set(true)
+                return super.isFile()
+            }
+        }
+        var readyOnMain = false
+        lateinit var player: BeatPlayer
+        player = BeatPlayer(onStateChanged = {
+            if (player.isReady) readyOnMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        }).also { beatPlayer = it }
+        withContext(Dispatchers.Main) {
+            assertTrue(player.ensureLoaded(tracked))
+            assertEquals(8000, player.sampleRate)
+            assertFalse("Beat file inspection ran on Main", checkedOnMain.get())
+            assertTrue(readyOnMain)
+        }
+    }
+
+    @Test
+    fun ensureLoaded_replacementDuringInspectionCannotAttachStaleBeat() = runBlocking {
+        val player = createPlayer()
+        val inspecting = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val slow = object : File(createPcm16Wav("first.wav", 1000).path) {
+            override fun isFile(): Boolean {
+                inspecting.countDown()
+                check(resume.await(10, TimeUnit.SECONDS))
+                return super.isFile()
+            }
+        }
+        val old = async(Dispatchers.Main) { player.ensureLoaded(slow) }
+        try {
+            assertTrue(inspecting.await(5, TimeUnit.SECONDS))
+            assertTrue(player.ensureLoaded(createPcm16Wav("next.wav", 2000)))
+        } finally {
+            resume.countDown()
+        }
+        assertFalse(old.await())
+        assertEquals(2000, player.durationMs)
+    }
+
+    @Test
+    fun ensureLoaded_badFilesLeaveNoPlayerAndAllowRetry() = runBlocking {
+        val player = createPlayer()
+        val file = generatedFile("retry.wav")
+        assertFalse(player.ensureLoaded(file))
+        file.writeText("broken audio")
+        assertFalse(player.ensureLoaded(file))
+        assertFalse(player.isReady)
+        assertTrue(player.ensureLoaded(createPcm16Wav("retry.wav", 1000)))
+    }
+
+    @Test
+    fun ensureLoaded_sameBeat_keepsPlaybackAndPosition() = runBlocking {
         val player = createPlayer()
         val file = createPcm16Wav("beat-player-reattach.wav", durationMs = 10_000)
         assertTrue(player.ensureLoaded(file))

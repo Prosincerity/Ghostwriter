@@ -351,14 +351,14 @@ private fun LoadedEditor(
         cancellationRequested = false
         waveformPreparation = WaveformPreparationState.Loading
         playback.setBeatTitle(metadata.beatOriginalName ?: currentBeat.nameWithoutExtension)
-        isBeatReady = beatPlayer.ensureLoaded(currentBeat)
-        if (isBeatReady) beatPlayer.setMarkers(metadata.markers)
-        else Toast.makeText(context, "Couldn't play the selected audio file", Toast.LENGTH_SHORT).show()
-        // Consume import autoplay before any suspension so a later user pause
-        // cannot be overridden by waveform loading or warning approval.
-        if (isBeatReady && autoPlayWhenBeatReady) beatPlayer.play()
-        autoPlayWhenBeatReady = false
         try {
+            isBeatReady = beatPlayer.ensureLoaded(currentBeat)
+            if (cancellation.get()) throw CancellationException()
+            if (isBeatReady) beatPlayer.setMarkers(metadata.markers)
+            else Toast.makeText(context, "Couldn't play the selected audio file", Toast.LENGTH_SHORT).show()
+            // Waveform retries and warning approval must not override a user pause.
+            if (isBeatReady && autoPlayWhenBeatReady) beatPlayer.play()
+            autoPlayWhenBeatReady = false
             val approvedPath = approvedLongBeatPath
             val result = withContext(Dispatchers.IO) {
                 prepareWaveform(

@@ -115,7 +115,9 @@ the connected shared folder remains the explicit uninstall recovery mechanism.
 
 `BeatPlaybackService` owns `BeatPlayer` and a framework `MediaSession`.
 The editor loads project files on the IO dispatcher and installs save observers
-only after loading a draft. It draws before binding to the service. Unbinding leaves started
+only after loading a draft. It draws before binding to the service.
+The player inspects the file on IO and uses `prepareAsync()` for editor loads.
+Only a still-current request can attach a prepared player. Unbinding leaves started
 playback running; a foreground service and wake lock support background audio.
 Audio focus loss and headphone disconnection can pause playback.
 

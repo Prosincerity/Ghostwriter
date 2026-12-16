@@ -22,6 +22,10 @@ import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRange
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopFrames
 import com.prosincerity.ghostwriter.player.domain.PlaybackVolume
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -45,6 +49,7 @@ class BeatPlayer(
 ) {
 
     private var player: MediaPlayer? = null
+    private var preparation: CompletableDeferred<Boolean>? = null
     private var prepared = false
     private var loadedFile: File? = null
     private var markers: List<WaveformMarker> = emptyList()
@@ -72,8 +77,47 @@ class BeatPlayer(
         private set
 
     /** Reattaching an editor must not restart the current beat. */
-    fun ensureLoaded(beatFile: File): Boolean =
-        (prepared && loadedFile == beatFile) || load(beatFile)
+    suspend fun ensureLoaded(beatFile: File): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (prepared && loadedFile == beatFile) return@withContext true
+        release()
+        // Only publish a prepared player. Transport commands and service callbacks
+        // must never operate on a MediaPlayer in its transient Preparing state.
+        val ready = CompletableDeferred<Boolean>()
+        preparation = ready
+        var candidate: MediaPlayer? = null
+        try {
+            val timing = withContext(Dispatchers.IO) inspect@{
+                if (!beatFile.isFile) return@inspect null
+                val timing = PcmBeatDecoder.audioTiming(beatFile)
+                beatFile.inputStream().use { input ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (preparation === ready) {
+                            val mp = MediaPlayer().also { candidate = it }
+                            configure(mp)
+                            mp.setOnPreparedListener { ready.complete(true) }
+                            mp.setOnErrorListener { _, _, _ -> ready.complete(false); true }
+                            mp.setDataSource(input.fd)
+                            mp.prepareAsync()
+                        }
+                    }
+                }
+                timing
+            }
+            val mp = candidate ?: return@withContext false
+            if (!ready.await() || preparation !== ready) return@withContext false
+            mp.setOnPreparedListener(null)
+            attach(mp, beatFile, timing)
+            true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.e(TAG, "BeatPlayer: failed to load ${beatFile.name}", failure)
+            false
+        } finally {
+            if (preparation === ready) preparation = null
+            if (candidate !== player) candidate?.release()
+        }
+    }
 
     /** True if a beat file is loaded and [MediaPlayer] is prepared. */
     val isReady: Boolean get() = prepared
@@ -118,31 +162,43 @@ class BeatPlayer(
         if (!beatFile.isFile) return false
         return runCatching {
             val mp = MediaPlayer().also { player = it }
-            mp.setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            context?.let { mp.setWakeMode(it, PowerManager.PARTIAL_WAKE_LOCK) }
-            mp.setOnCompletionListener {
-                if (pendingPlayback != null) completeHandoff(playing = false)
-                onStateChanged()
-            }
-            mp.setOnSeekCompleteListener { onStateChanged() }
-            mp.setOnErrorListener { _, _, _ -> release(); true }
+            configure(mp)
             mp.setDataSource(beatFile.absolutePath)
-            mp.isLooping = isLooping
-            mp.setVolume(volume, volume)
             mp.prepare()
-            prepared = true
-            loadedFile = beatFile
-            val timing = PcmBeatDecoder.audioTiming(beatFile)
-            sampleRate = timing?.first ?: 0
-            sourceDurationUs = timing?.second ?: 0
-            onStateChanged()
+            attach(mp, beatFile, PcmBeatDecoder.audioTiming(beatFile))
             true
         }.onFailure { e ->
             Log.e(TAG, "BeatPlayer: failed to load ${beatFile.name}", e)
             release()
         }.getOrDefault(false)
+    }
+
+    private fun configure(mp: MediaPlayer) {
+        mp.setAudioAttributes(AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+        context?.let { mp.setWakeMode(it, PowerManager.PARTIAL_WAKE_LOCK) }
+    }
+
+    private fun attach(mp: MediaPlayer, beatFile: File, timing: Pair<Int, Long>?) {
+        mp.setOnCompletionListener {
+            if (player !== mp) return@setOnCompletionListener
+            if (pendingPlayback != null) completeHandoff(playing = false)
+            onStateChanged()
+        }
+        mp.setOnSeekCompleteListener { if (player === mp) onStateChanged() }
+        mp.setOnErrorListener { _, _, _ ->
+            if (player === mp) release()
+            true
+        }
+        mp.isLooping = isLooping
+        mp.setVolume(volume, volume)
+        player = mp
+        prepared = true
+        loadedFile = beatFile
+        sampleRate = timing?.first ?: 0
+        sourceDurationUs = timing?.second ?: 0
+        onStateChanged()
     }
 
     /** Starts or resumes playback. No-op if not prepared. */
@@ -480,6 +536,9 @@ class BeatPlayer(
     fun release() {
         // release() already stops playback; querying/stopping first can throw
         // in an error state and prevent native resources from being released.
+        val pending = preparation
+        preparation = null
+        pending?.complete(false)
         val previousPlayer = player
         loopPreparation?.set(true)
         loopPreparation = null
