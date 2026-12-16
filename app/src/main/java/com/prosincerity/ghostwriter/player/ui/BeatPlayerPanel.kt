@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +84,7 @@ internal fun BeatPlayerPanel(
     var isMinimized by rememberSaveable { mutableStateOf(false) }
     var isPlaying by remember(beatPlayer) { mutableStateOf(false) }
     var currentPositionMs by remember(beatPlayer) { mutableIntStateOf(0) }
+    val elapsedSeconds by remember(beatPlayer) { derivedStateOf { currentPositionMs / 1_000 } }
     var durationMs by remember(beatPlayer) { mutableIntStateOf(0) }
     var waveformViewport by remember(durationMs) { mutableStateOf(WaveformViewport()) }
     var waveformWidthPx by remember { mutableFloatStateOf(0f) }
@@ -251,7 +253,7 @@ internal fun BeatPlayerPanel(
                         WaveformView(
                             amplitudes = waveformAmplitudes,
                             durationMs = durationMs.toLong(),
-                            currentPositionMs = currentPositionMs.toLong(),
+                            currentPositionMs = { currentPositionMs.toLong() },
                             markers = markers,
                             onSeekFinished = { positionMs ->
                                 player.seekTo(positionMs.toInt())
@@ -277,7 +279,7 @@ internal fun BeatPlayerPanel(
                         )
                         Text(
                             text = if (player.isPreparingLoop) "Preparing loop audio…" else
-                                "${formatPlaybackTime(currentPositionMs.toLong())} / " + formatPlaybackTime(durationMs.toLong()),
+                                "${formatPlaybackTime(elapsedSeconds * 1_000L)} / " + formatPlaybackTime(durationMs.toLong()),
                             maxLines = 1,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

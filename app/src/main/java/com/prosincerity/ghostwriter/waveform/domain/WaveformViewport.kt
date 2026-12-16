@@ -15,9 +15,11 @@ data class WaveformViewport(
 
     /** Returns a viewport with its zoom and scroll offset constrained to valid bounds. */
     fun clamped(viewportWidthPx: Float): WaveformViewport {
-        val boundedZoom = copy(zoom = zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
-        val boundedOffset = scrollOffsetPx.coerceIn(0f, boundedZoom.maxScrollPx(viewportWidthPx))
-        return boundedZoom.copy(scrollOffsetPx = boundedOffset)
+        val boundedZoom = zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
+        // maxScrollPx already uses the bounded zoom through contentWidthPx.
+        val boundedOffset = scrollOffsetPx.coerceIn(0f, maxScrollPx(viewportWidthPx))
+        if (zoom == boundedZoom && scrollOffsetPx == boundedOffset) return this
+        return WaveformViewport(boundedZoom, boundedOffset)
     }
 
     /** Pixel width of the full waveform after horizontal zoom. */

@@ -20,11 +20,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -71,7 +73,7 @@ import kotlin.math.roundToInt
 fun WaveformView(
     amplitudes: IntArray,
     durationMs: Long,
-    currentPositionMs: Long,
+    currentPositionMs: () -> Long,
     markers: List<WaveformMarker>,
     onSeekFinished: (Long) -> Unit,
     onAddMarker: (Long) -> Unit,
@@ -109,8 +111,6 @@ fun WaveformView(
         }
     }
     val latestViewport = rememberUpdatedState(viewport)
-    // Playback invalidates drawing without rebuilding cached geometry and text.
-    val latestPositionMs = rememberUpdatedState(currentPositionMs)
     var draggedMarker by remember { mutableStateOf<WaveformMarker?>(null) }
     var pendingMarkerPositionMs by remember { mutableLongStateOf(0L) }
 
@@ -176,7 +176,6 @@ fun WaveformView(
                     val markerTickWidth = 3.dp.toPx()
                     val markerTickLength = 8.dp.toPx()
                     val markerTickY = markerAreaHeight - 2.dp.toPx()
-                    val playheadStrokeWidth = 2.dp.toPx()
                     val markerMinX = -48.dp.toPx()
                     val labelPadding = 4.dp.toPx()
                     val displayedMarkers = if (draggedMarker == null) markers else markers.map {
@@ -257,15 +256,17 @@ fun WaveformView(
                                 )
                             }
                         }
-                        val playheadX = geometry.positionToX(latestPositionMs.value, durationMs)
-                        drawLine(
-                            color = GhostText,
-                            start = Offset(playheadX, markerAreaHeight),
-                            end = Offset(playheadX, size.height),
-                            strokeWidth = playheadStrokeWidth,
-                        )
                     }
                 },
+        )
+
+        // Invalidate only the playhead layer on a playback tick. Peaks, labels
+        // and gesture targets stay unchanged until the timeline itself changes.
+        Spacer(
+            Modifier.fillMaxSize().graphicsLayer().drawBehind {
+                val x = viewport.positionToX(currentPositionMs(), durationMs, size.width)
+                drawLine(GhostText, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+            },
         )
 
         // Each marker gets a transparent hit target. This keeps its gestures
@@ -278,7 +279,7 @@ fun WaveformView(
             // Keep this target at the marker's pre-drag position. Moving the
             // target under an active pointer changes its local coordinates and
             // makes the marker lag or jump.
-            val markerX = viewport.positionToX(marker.positionMs, durationMs, viewportWidthPx)
+            val markerX = markerXs[index]
             val labelSize = label.layout.size
             val hitBounds = waveformMarkerHitBounds(
                 markerX, markerHitRadiusPx, labelSize.width.toFloat(), markerLabelPaddingPx, markerXs,

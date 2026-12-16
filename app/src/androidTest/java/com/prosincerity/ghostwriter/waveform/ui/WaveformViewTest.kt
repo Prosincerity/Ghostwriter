@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.referentialEqualityPolicy
@@ -62,6 +63,7 @@ class WaveformViewTest {
 
     @Test
     fun drawing_preservesPeaksLoopShadingMarkersAndMovingPlayhead() {
+        var compositions = 0
         val position = mutableStateOf(6000L)
         val loopEnabled = mutableStateOf(true)
         val markers = mutableStateOf(listOf(
@@ -72,10 +74,11 @@ class WaveformViewTest {
         composeRule.setContent {
             GhostwriterTheme {
                 Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                    SideEffect { compositions++ }
                     WaveformView(
                         amplitudes = intArrayOf(0, 16384, 32768, 8192, 0),
                         durationMs = DURATION_MS,
-                        currentPositionMs = position.value,
+                        currentPositionMs = { position.value },
                         markers = markers.value,
                         onSeekFinished = {},
                         onAddMarker = {},
@@ -106,8 +109,12 @@ class WaveformViewTest {
         assertPixel(0.8f, 0.9f, lerp(GhostSecondary, Color.White, 0.18f))
         assertPixel(0.6f, 0.35f, GhostText)
 
+        val beforeSeek = composeRule.runOnIdle { compositions }
+        composeRule.runOnIdle { position.value = 9000L }
+        assertPixel(0.9f, 0.35f, GhostText)
+        assertPixel(0.6f, 0.35f, GhostSecondary.copy(alpha = 0.16f).compositeOver(Color.Black))
         composeRule.runOnIdle {
-            position.value = 9000L
+            assertEquals(beforeSeek, compositions)
             loopEnabled.value = false
             markers.value = markers.value.map {
                 if (it.loopRole == MarkerLoopRole.START) it.atPositionMs(3000, SAMPLE_RATE) else it
@@ -368,7 +375,7 @@ class WaveformViewTest {
                         WaveformView(
                             amplitudes = intArrayOf(1000, 2000, 1000),
                             durationMs = DURATION_MS,
-                            currentPositionMs = position.value,
+                            currentPositionMs = { position.value },
                             markers = markers.value,
                             onSeekFinished = onSeek,
                             onAddMarker = onAdd,
