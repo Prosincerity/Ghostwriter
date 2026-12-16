@@ -192,6 +192,26 @@ class ProjectStorageTest {
     }
 
     @Test
+    fun loadLatest_stopsReadingAfterFirstReadableSnapshotEvenWhenEmpty() {
+        val project = tempFolder.newFolder()
+        for (slot in 1..10) {
+            File(project, "autosave$slot.txt").apply {
+                writeText(if (slot == 2) "" else "older")
+                assertTrue(setLastModified(100_000L - slot * 1_000L))
+            }
+        }
+        val reads = mutableListOf<String>()
+        val draft = ProjectLyricsStorage.loadLatest(project) { file ->
+            reads += file.name
+            if (file.name == "autosave1.txt") throw java.io.IOException("unreadable")
+            file.readText()
+        }
+
+        assertEquals("", draft)
+        assertEquals(listOf("autosave1.txt", "autosave2.txt"), reads)
+    }
+
+    @Test
     fun loadLatest_comparesMixedCaseLegacySnapshotWithAutosaveAges() {
         for (manualTime in listOf(1_000L, 2_000L, 3_000L)) {
             val project = tempFolder.newFolder("mixed_case_$manualTime")
