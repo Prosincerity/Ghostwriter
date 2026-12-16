@@ -31,8 +31,8 @@ internal fun systemFontSelectionLabel(
 ): String {
     if (font !is SystemFontFile) return font.label
     if (!isFileAvailable(font.path)) return "${font.label} (unavailable)"
-    val discovered = options.filterIsInstance<SystemFontFile>().firstOrNull {
-        (it.path == font.path && it.ttcIndex == font.ttcIndex) || it.label == font.label
+    val discovered = options.firstOrNull {
+        it is SystemFontFile && ((it.path == font.path && it.ttcIndex == font.ttcIndex) || it.label == font.label)
     }
     return discovered?.label ?: font.label
 }

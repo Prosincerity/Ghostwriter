@@ -3,6 +3,9 @@ package com.prosincerity.ghostwriter.typography
 import org.json.JSONObject
 import java.io.File
 
+private val fontWordBoundary = Regex("([a-z])([A-Z])")
+private val fontWhitespace = Regex("\\s+")
+
 sealed interface LyricFont {
     val label: String
 }
@@ -16,16 +19,14 @@ data class SystemFontFile(
     val variationSettings: String = "",
     val familyName: String = "",
 ) : LyricFont {
-    override val label: String
-        get() = cleanFontFamilyName(familyName.ifBlank {
-            // Only for legacy saved selections. Discovery reads the OpenType name table.
-            File(path).nameWithoutExtension.substringBefore('-')
-                .replace(Regex("([a-z])([A-Z])"), "$1 $2")
-        })
+    override val label: String = cleanFontFamilyName(familyName.ifBlank {
+        // Only for legacy saved selections. Discovery reads the OpenType name table.
+        File(path).nameWithoutExtension.substringBefore('-').replace(fontWordBoundary, "$1 $2")
+    })
 }
 
 internal fun cleanFontFamilyName(name: String): String =
-    name.trim().replace(Regex("\\s+"), " ").removeSuffix(" UI")
+    name.trim().replace(fontWhitespace, " ").removeSuffix(" UI")
 
 internal fun LyricFont.toPreferenceValue(): String = when (this) {
     is LyricFontFamily -> name

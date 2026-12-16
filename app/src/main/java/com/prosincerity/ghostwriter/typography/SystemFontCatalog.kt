@@ -22,10 +22,12 @@ internal object SystemFontCatalog {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return defaultOnly
         return try {
             val samples = languageSamples(locale)
+            val languageMatches = mutableMapOf<String, Boolean>()
             val metadata = mutableMapOf<Pair<String, Int>, Pair<String, Boolean>?>()
             systemFontOptions((loadFonts?.invoke() ?: SystemFonts.getAvailableFonts()).mapNotNull { font ->
                 val file = font.file?.takeIf { it.isFile && it.canRead() } ?: return@mapNotNull null
-                if (!matchesLanguage(font.localeList.toLanguageTags(), locale)) return@mapNotNull null
+                val tags = font.localeList.toLanguageTags()
+                if (!languageMatches.getOrPut(tags) { matchesLanguage(tags, locale) }) return@mapNotNull null
                 val details = metadata.getOrPut(file.absolutePath to font.ttcIndex) {
                     val reader = OpenTypeFontMetadata(font.buffer, font.ttcIndex)
                     reader.familyName()?.let { it to reader.covers(samples) }

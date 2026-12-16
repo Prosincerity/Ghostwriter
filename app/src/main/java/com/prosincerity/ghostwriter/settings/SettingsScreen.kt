@@ -163,7 +163,10 @@ fun SettingsScreen(
                     description = "Font family",
                     options = fontOptions,
                     selected = lyricTextSettings.fontFamily,
-                    label = { SystemFontCatalog.selectionLabel(it, fontOptions) },
+                    label = { it.label },
+                    selectedLabel = remember(lyricTextSettings.fontFamily, fontOptions) {
+                        SystemFontCatalog.selectionLabel(lyricTextSettings.fontFamily, fontOptions)
+                    },
                     onSelect = { updateLyricTextSettings(lyricTextSettings.copy(fontFamily = it)) },
                     useDialog = true,
                 )
@@ -285,6 +288,7 @@ private fun <T> SettingsDropdownRow(
     label: (T) -> String,
     onSelect: (T) -> Unit,
     useDialog: Boolean = false,
+    selectedLabel: String = label(selected),
 ) {
     var expanded by remember { mutableStateOf(false) }
 
@@ -307,7 +311,7 @@ private fun <T> SettingsDropdownRow(
                 contentPadding = PaddingValues(horizontal = 12.dp),
             ) {
                 Text(
-                    label(selected),
+                    selectedLabel,
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
