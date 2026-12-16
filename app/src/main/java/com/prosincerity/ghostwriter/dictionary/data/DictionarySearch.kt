@@ -184,7 +184,7 @@ internal class DictionarySearch(
                     val suffix = requireNotNull(searchPrefix.tokens)
                     val candidates = DictionaryTokenQuery(suffix, mode == DictionarySearchMode.RHYME)
                     collectRows(database, candidates.sql, candidates.arguments, normalized, source, matches, ::enough,
-                        lexicon = lexicon) { keys ->
+                        lexicon = lexicon, nextPageIndex = nextPageIndex) { keys ->
                         if (mode == DictionarySearchMode.RHYME) IpaSearchKeys.rimeTokens(keys, language) == suffix
                         else IpaSearchKeys.phonemeTokens(keys).takeLast(suffix.size) == suffix
                     }
@@ -204,12 +204,19 @@ internal class DictionarySearch(
         matches: MutableMap<String, DictionaryMatch>,
         enough: () -> Boolean,
         lexicon: DictionaryLexicon? = null,
+        nextPageIndex: Int? = null,
         validIpa: (IpaSearchKeys.Keys) -> Boolean,
     ) {
         var offset = 0
         while (!enough()) {
+            // Avoid rerunning the sorted token query at checkpoints where even
+            // accepting every row cannot fill the page plus lookahead. Assonance
+            // retains every checkpoint because it freezes earlier form choices.
+            val remaining = nextPageIndex?.let { (it - matches.size).coerceAtLeast(0) } ?: 0
+            val batches = (remaining / SCAN_LIMIT + 1).coerceAtMost(MAX_TOKEN_BATCHES)
+            val limit = batches * SCAN_LIMIT
             val added = if (lexicon != null) mutableListOf<String>() else null
-            val rows = database.read("$sql LIMIT $SCAN_LIMIT OFFSET $offset", args) { candidate, ipa, keys ->
+            val rows = database.read("$sql LIMIT $limit OFFSET $offset", args) { candidate, ipa, keys ->
                 if (candidate != input && candidate !in matches) {
                     if (validIpa(keys)) {
                         val match = DictionaryMatch(candidate, ipa, source, keys = keys)
@@ -219,7 +226,7 @@ internal class DictionarySearch(
                 }
             }
             if (added != null) lexicon?.prepare(added)
-            if (rows < SCAN_LIMIT) break
+            if (rows < limit) break
             offset += rows
         }
     }
@@ -227,6 +234,7 @@ internal class DictionarySearch(
     private companion object {
         const val PAGE_SIZE = 60
         const val SCAN_LIMIT = 200
+        const val MAX_TOKEN_BATCHES = 10
 
         fun escapeLike(value: String): String = buildString {
             value.forEach { character ->

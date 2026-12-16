@@ -218,6 +218,21 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun deepRhymePageRunsOneTokenQueryWhenRowsFillThePage() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/en/${installer.release.tag}").apply { mkdirs() }
+        val rows = (0..609).map {
+            Row("word${it.toString().padStart(3, '0')}", "/ˈbæt/", "/ t æ ˈb /", "æ")
+        }
+        database(File(dir, "wiktionary.db"), rows + Row("cat", "/ˈkæt/", "/ t æ ˈk /", "æ"))
+        val data = CountingSearchData(installer)
+        val result = runBlocking { DictionarySearch(data).search("cat", "en", DictionarySearchMode.RHYME, 9) }
+        assertEquals(rows.subList(540, 600).map { it.word }, result.matches.map { it.word })
+        assertTrue(result.hasNext)
+        assertEquals(1, data.queries)
+    }
+
+    @Test
     fun paginatesPastResultAndDatabaseScanLimits() = withDictionaryFixture { installer ->
         val file = File(installer.appContext.filesDir, "dictionaries/en/${installer.release.tag}/wiktionary.db")
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
@@ -247,21 +262,11 @@ class DictionarySearchInstrumentedTest {
         assertEquals(listOf(true, true, true, false), rhymePages.map { it.hasNext })
         assertEquals(210, rhymePages.flatMap { it.matches }.map { it.word }.toSet().size)
 
-        val installed = InstalledDictionarySearchData(installer, DictionaryPronunciations(installer) { _, _ -> null })
-        var rowsRead = 0
-        val prefixSearch = DictionarySearch(object : DictionarySearchData by installed {
-            override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
-                installed.withSource(language, source) { database ->
-                    scan(DictionarySearchRows { sql, args, onRow ->
-                        database.read(sql, args, onRow).also { rowsRead += it }
-                    })
-                }
-            }
-        })
+        val data = CountingSearchData(installer)
+        val prefixSearch = DictionarySearch(data)
         val prefixPages = (0..3).map { page ->
-            rowsRead = 0
             val result = runBlocking { prefixSearch.search("rhyme", "en", DictionarySearchMode.WORD_PREFIX, page) }
-            if (page == 0) assertEquals("One full page and a lookahead", 61, rowsRead)
+            if (page == 0) assertEquals("One full page and a lookahead", 61, data.rowsRead)
             result
         }
         assertEquals(listOf(60, 60, 60, 25), prefixPages.map { it.matches.size })
@@ -760,6 +765,26 @@ class DictionarySearchInstrumentedTest {
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
+            }
+        }
+    }
+
+    private class CountingSearchData(
+        private val installed: DictionarySearchData,
+    ) : DictionarySearchData by installed {
+        constructor(installer: DictionaryInstaller) : this(
+            InstalledDictionarySearchData(installer, DictionaryPronunciations(installer) { _, _ -> null }),
+        )
+
+        var queries = 0
+        var rowsRead = 0
+
+        override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
+            installed.withSource(language, source) { database ->
+                scan(DictionarySearchRows { sql, args, onRow ->
+                    queries++
+                    database.read(sql, args, onRow).also { rowsRead += it }
+                })
             }
         }
     }
