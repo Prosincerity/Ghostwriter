@@ -5,6 +5,30 @@ import org.junit.Test
 
 class WaveformDrawingGeometryTest {
     @Test
+    fun peakBatchesMatchIndividualLinesAcrossZoomAndPartialBuffers() {
+        val samples = IntArray(1_000) { (it * 377) % 40_000 }
+        val lines = FloatArray(4 * 1024)
+        for (viewport in listOf(WaveformViewport(), WaveformViewport(4f, 210f))) {
+            val geometry = WaveformDrawingGeometry(viewport, 200f, samples.size)
+            val expected = (geometry.firstSample..geometry.lastSample).flatMap { index ->
+                val x = geometry.sampleX(index)
+                val half = waveformPeakHalfHeight(samples[index], 100f)
+                listOf(x, 80f - half, x, 80f + half)
+            }
+            for (buffer in listOf(lines, FloatArray(4 * 7))) {
+                val actual = mutableListOf<Float>()
+                var draws = 0
+                geometry.drawPeaks(samples, 80f, 100f, buffer) { batch, count ->
+                    draws++
+                    for (i in 0 until count) actual += batch[i]
+                }
+                assertEquals(expected, actual)
+                assertEquals((expected.size + buffer.size - 1) / buffer.size, draws)
+            }
+        }
+    }
+
+    @Test
     fun wholeBeatSpansTheViewportAndIncludesEverySample() {
         val geometry = WaveformDrawingGeometry(WaveformViewport(), 200f, 5)
 
@@ -44,6 +68,7 @@ class WaveformDrawingGeometryTest {
         )) {
             assertEquals(0, geometry.firstSample)
             assertEquals(-1, geometry.lastSample)
+            geometry.drawPeaks(intArrayOf(), 0f, 0f, FloatArray(4)) { _, _ -> error("Empty waveform") }
         }
     }
 

@@ -29,6 +29,31 @@ internal data class WaveformDrawingGeometry(
     fun sampleX(sampleIndex: Int): Float =
         (sampleIndex.toFloat() / sampleDenominator) * contentWidthPx - scrollOffsetPx
 
+    /** Emit visible line segments in Canvas.drawLines order using caller-owned scratch space. */
+    inline fun drawPeaks(
+        amplitudes: IntArray,
+        centerY: Float,
+        height: Float,
+        lines: FloatArray,
+        draw: (FloatArray, Int) -> Unit,
+    ) {
+        require(lines.size >= 4 && lines.size % 4 == 0)
+        var count = 0
+        for (index in firstSample..lastSample) {
+            val x = sampleX(index)
+            val half = waveformPeakHalfHeight(amplitudes[index], height)
+            lines[count++] = x
+            lines[count++] = centerY - half
+            lines[count++] = x
+            lines[count++] = centerY + half
+            if (count == lines.size) {
+                draw(lines, count)
+                count = 0
+            }
+        }
+        if (count > 0) draw(lines, count)
+    }
+
     /** Unlike the viewport adapter, this uses already bounded coordinates without copies. */
     fun positionToX(positionMs: Long, durationMs: Long): Float =
         if (durationMs <= 0L || widthPx <= 0f) 0f

@@ -1,5 +1,6 @@
 package com.prosincerity.ghostwriter.waveform.ui
 
+import android.graphics.Paint
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -26,8 +27,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -53,7 +57,6 @@ import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRange
 import com.prosincerity.ghostwriter.waveform.domain.WaveformViewport
 import com.prosincerity.ghostwriter.waveform.domain.WaveformDrawingGeometry
-import com.prosincerity.ghostwriter.waveform.domain.waveformPeakHalfHeight
 import com.prosincerity.ghostwriter.waveform.domain.crossesWaveformMarker
 import com.prosincerity.ghostwriter.waveform.domain.waveformMarkerHitBounds
 import com.prosincerity.ghostwriter.core.ui.theme.GhostBorder
@@ -87,6 +90,13 @@ fun WaveformView(
 ) {
     var viewportWidthPx by remember { mutableFloatStateOf(0f) }
     val textMeasurer = rememberTextMeasurer()
+    val peakLines = remember { FloatArray(4 * 1024) }
+    val peakPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = GhostPrimary.toArgb()
+            strokeCap = Paint.Cap.ROUND
+        }
+    }
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val latestHaptics = rememberUpdatedState(haptics)
@@ -225,16 +235,11 @@ fun WaveformView(
                             end = Offset(size.width, waveformCenterY),
                             strokeWidth = strokeWidth,
                         )
-                        for (sampleIndex in geometry.firstSample..geometry.lastSample) {
-                            val x = geometry.sampleX(sampleIndex)
-                            val halfHeight = waveformPeakHalfHeight(amplitudes[sampleIndex], waveformHeight)
-                            drawLine(
-                                color = GhostPrimary,
-                                start = Offset(x, waveformCenterY - halfHeight),
-                                end = Offset(x, waveformCenterY + halfHeight),
-                                strokeWidth = strokeWidth,
-                                cap = StrokeCap.Round,
-                            )
+                        drawIntoCanvas { canvas ->
+                            peakPaint.strokeWidth = strokeWidth
+                            geometry.drawPeaks(amplitudes, waveformCenterY, waveformHeight, peakLines) { lines, count ->
+                                canvas.nativeCanvas.drawLines(lines, 0, count, peakPaint)
+                            }
                         }
                         for (index in markerLabels.indices) {
                             val label = markerLabels[index]
