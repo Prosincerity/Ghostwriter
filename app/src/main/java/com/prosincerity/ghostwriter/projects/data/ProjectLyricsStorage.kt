@@ -9,7 +9,13 @@ import java.io.IOException
 /** Manual lyric snapshots and the rolling autosave backup ring. */
 internal object ProjectLyricsStorage {
     const val MANUAL_FILE_NAME = "lyrics.txt"
-    internal val autosaveFileName = Regex("autosave([1-9]|10)\\.txt", RegexOption.IGNORE_CASE)
+    private val autosaveFileName = Regex("autosave([1-9]|10)\\.txt", RegexOption.IGNORE_CASE)
+
+    fun isSnapshotFile(file: File): Boolean {
+        val name = file.name
+        // Check the name before querying the filesystem. Only autosave slots allow mixed case.
+        return (name.endsWith(".txt") || autosaveFileName.matches(name)) && file.isFile
+    }
 
     private data class Candidate(val file: File, val slot: Int, val canonical: Boolean) {
         val time = file.lastModified()
@@ -139,7 +145,7 @@ internal object ProjectLyricsStorage {
         // existing snapshot even after a clock rollback or a same-tick save.
         val projectDir = requireNotNull(target.parentFile) { "Lyric snapshots must have a project directory" }
         val previousTime = projectDir.listFiles().orEmpty().asSequence()
-            .filter { it.isFile && (it.extension == "txt" || autosaveFileName.matches(it.name)) }
+            .filter(::isSnapshotFile)
             .maxOfOrNull { it.lastModified() } ?: 0L
         val savedAt = maxOf(now(), Math.addExact(previousTime, 1L))
         StagedFileWriter.replace(target, "save-", "Couldn't replace ${target.name}") { staged ->

@@ -45,6 +45,7 @@ class ProjectSummaryTest {
         timedFile(project, "beat.wav", 9000)
         timedFile(project, "waveform.cache", 10000)
         timedFile(project, ".pending.txt", 11000)
+        assertTrue(File(project, "autosave4.txt").mkdir())
 
         val summary = ProjectSummary.fromDirectory(project)
         assertEquals("Track", summary.title)

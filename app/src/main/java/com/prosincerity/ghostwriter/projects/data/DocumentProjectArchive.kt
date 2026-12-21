@@ -170,9 +170,8 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
             synchronized(ProjectStorage) {
                 // An actual empty draft still has a lyric file. Missing files
                 // must recover rather than become a new blank shared save.
-                val missingLyrics = project.isDirectory && project.listFiles()?.none {
-                    it.isFile && (it.extension == "txt" || ProjectLyricsStorage.autosaveFileName.matches(it.name))
-                } == true
+                val missingLyrics = project.isDirectory &&
+                    project.listFiles()?.none(ProjectLyricsStorage::isSnapshotFile) == true
                 val journal = ProjectRestoreJournal(project, archiveKey)
                 val resuming = journal.exists
                 if (resuming && !journal.matches()) {
