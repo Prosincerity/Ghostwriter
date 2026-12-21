@@ -175,7 +175,9 @@ internal class DictionarySearch(
                         arrayOf(after, pattern),
                     ) { word, ipa, keys ->
                         after = word
-                        matches.getOrPut(word) { DictionaryMatch(word, ipa, source, keys = keys) }
+                        if (word !in matches) {
+                            matches[word] = DictionaryMatch(word, ipa, source, keys = keys)
+                        }
                     }
                     if (rows < limit) break
                 }
