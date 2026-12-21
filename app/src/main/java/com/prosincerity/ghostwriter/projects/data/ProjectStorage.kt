@@ -11,6 +11,7 @@ import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.UUID
 import org.json.JSONObject
+import org.json.JSONTokener
 
 /** App-local project working copies, addressed by UUID rather than display title. */
 object ProjectStorage {
@@ -282,7 +283,13 @@ object ProjectStorage {
         val file = metadataFile(projectDir)
         if (!file.exists()) return null
         return try {
-            JSONObject(file.readText())
+            // JSONObject stops at the first closing brace. Never discard a trailing draft on save.
+            val tokens = JSONTokener(file.readText())
+            val metadata = JSONObject(tokens)
+            while (tokens.more()) {
+                require(tokens.next() in " \t\r\n") { "Unexpected data after project metadata" }
+            }
+            metadata
         } catch (failure: Exception) {
             throw IOException("Couldn't read the project's information", failure)
         }

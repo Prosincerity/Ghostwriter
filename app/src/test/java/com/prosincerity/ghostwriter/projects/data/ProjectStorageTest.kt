@@ -13,6 +13,26 @@ import kotlin.text.Charsets.UTF_8
 
 class ProjectStorageTest {
     @Test
+    fun metadataWrite_preservesFileWithTrailingData() {
+        val project = tempFolder.newFolder()
+        val file = ProjectStorage.metadataFile(project)
+        val original = """{"title":"Verse"}""" + "\n" + """{"notes":"Keep this draft"}"""
+        file.writeText(original)
+
+        assertFalse(ProjectStorage.saveMetadata(project, ProjectMetadata("Replacement")))
+        assertEquals(original, file.readText())
+    }
+
+    @Test
+    fun metadataWrite_acceptsTrailingJsonWhitespace() {
+        val project = tempFolder.newFolder()
+        ProjectStorage.metadataFile(project).writeText("""{"title":"Verse"}""" + " \t\r\n")
+
+        assertTrue(ProjectStorage.saveMetadata(project, ProjectMetadata("Chorus")))
+        assertEquals("Chorus", ProjectStorage.loadMetadata(project, "fallback").title)
+    }
+
+    @Test
     fun metadataWrite_rejectsCorruptExistingFile() {
         val project = tempFolder.newFolder()
         val file = ProjectStorage.metadataFile(project)

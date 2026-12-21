@@ -381,12 +381,14 @@ class DocumentProjectArchiveTest {
             resolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
         }
         val metadata = ProjectStorage.metadataFile(project)
-        metadata.writeText("{broken metadata")
         draft(project, "New local lyrics")
 
-        assertThrows(IOException::class.java) { archive.save(project, 3) }
+        for (invalid in listOf("{broken metadata", """{"title":"Partial"}{"notes":"Keep"}""")) {
+            metadata.writeText(invalid)
+            assertThrows(IOException::class.java) { archive.save(project, 3) }
+            assertEquals(invalid, metadata.readText())
+        }
 
-        assertEquals("{broken metadata", metadata.readText())
         assertEquals(before, savedFiles(project.name).associateWith { uri ->
             resolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
         })
