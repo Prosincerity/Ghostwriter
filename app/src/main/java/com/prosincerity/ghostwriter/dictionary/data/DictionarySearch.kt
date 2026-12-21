@@ -37,6 +37,8 @@ internal class DictionarySearch(
         pronunciations: DictionaryPronunciations = DictionaryPronunciations(installer),
     ) : this(InstalledDictionarySearchData(installer, pronunciations))
 
+    private val doubleRhymes = DoubleRhymeSearch(data)
+
     suspend fun search(
         word: String,
         language: String,
@@ -51,7 +53,7 @@ internal class DictionarySearch(
         require(firstIndex < Int.MAX_VALUE - PAGE_SIZE)
         if (mode == DictionarySearchMode.DOUBLE_RHYME) {
             require(language == "de") { "Double rhyme currently supports German" }
-            return@withContext DoubleRhymeSearch(data).search(normalized, page)
+            return@withContext doubleRhymes.search(normalized, page)
         }
         if (DictionaryHeadword.normalizedEligible(word.trim(), language) == null) {
             return@withContext DictionarySearchResult(null, emptyList())
@@ -63,11 +65,9 @@ internal class DictionarySearch(
             else result.variants.mapNotNull { it.keys }
         }.orEmpty()
         val plan = DictionarySearchPlan.fromKeys(queryKeys, language, mode)
-        val filterGermanCompounds = mode == DictionarySearchMode.RHYME && language == "de" &&
-            plan.prefixes.any { !IpaSearchKeys.isShortGermanRime(requireNotNull(it.tokens)) }
-        val lexicon = if (filterGermanCompounds) {
-            DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
-        } else null
+        if (mode == DictionarySearchMode.RHYME) {
+            return@withContext rhymes(normalized, language, pronunciation, queryKeys, plan, firstIndex.toInt())
+        }
         val matches = linkedMapOf<String, DictionaryMatch>()
         val earlierPageWords = mutableSetOf<String>()
         var filteredCount = -1
@@ -76,15 +76,6 @@ internal class DictionarySearch(
             if (filteredCount == matches.size) return filtered
             val collected = matches.values
             val excluded = when (mode) {
-                DictionarySearchMode.RHYME -> if (language != "de" || filterGermanCompounds) {
-                    CompoundRhymeFilter.excludedWords(
-                        collected.map { CompoundRhymeFilter.Entry(it.word, it.ipa, it.keys) },
-                        queryKeys.map { CompoundRhymeFilter.Entry(normalized, "", it) },
-                        language,
-                        lexicon?.let { it::decompound },
-                        headPronunciations = { word -> lexicon?.entries(word).orEmpty().mapNotNull { it.keys } },
-                    )
-                } else emptySet()
                 DictionarySearchMode.ASSONANCE -> AssonanceFormFilter.excludedWords(
                     collected.map { AssonanceFormFilter.Entry(it.word, it.ipa, it.keys) }, language, earlierPageWords,
                 )
@@ -186,17 +177,81 @@ internal class DictionarySearch(
             } else {
                 for (searchPrefix in plan.prefixes) {
                     val suffix = requireNotNull(searchPrefix.tokens)
-                    val candidates = DictionaryTokenQuery(suffix, mode == DictionarySearchMode.RHYME)
+                    val candidates = DictionaryTokenQuery(suffix, rhyme = false)
                     collectRows(database, candidates.sql, candidates.arguments, normalized, source, matches, ::enough,
-                        lexicon = lexicon, nextPageIndex = nextPageIndex) { keys ->
-                        if (mode == DictionarySearchMode.RHYME) IpaSearchKeys.rimeTokens(keys, language) == suffix
-                        else IpaSearchKeys.phonemeTokens(keys).takeLast(suffix.size) == suffix
+                        nextPageIndex = nextPageIndex) { keys ->
+                        IpaSearchKeys.phonemeTokens(keys).takeLast(suffix.size) == suffix
                     }
                     if (enough()) break
                 }
             }
         }
         result()
+    }
+
+    private suspend fun rhymes(
+        normalized: String,
+        language: String,
+        pronunciation: PronunciationResult?,
+        queryKeys: List<IpaSearchKeys.Keys>,
+        plan: DictionarySearchPlan,
+        firstIndex: Int,
+    ): DictionarySearchResult {
+        val nextPageIndex = firstIndex + PAGE_SIZE
+        val filterGermanCompounds = language == "de" &&
+            plan.prefixes.any { !IpaSearchKeys.isShortGermanRime(requireNotNull(it.tokens)) }
+        val lexicon = if (filterGermanCompounds) {
+            DictionaryLexicon(data, language).also { it.prepare(listOf(normalized)) }
+        } else null
+        val exclude = if (language == "de" && lexicon == null) null else CompoundRhymeFilter.exclusionTest(
+            queryKeys.map { CompoundRhymeFilter.Entry(normalized, "", it) }, language, lexicon?.let { it::decompound },
+            headPronunciations = { word -> lexicon?.entries(word).orEmpty().mapNotNull { it.keys } },
+        )
+        val visible = mutableListOf<DictionaryMatch>()
+        val seen = mutableSetOf(normalized)
+        val pending = mutableListOf<DictionaryMatch>()
+        suspend fun flush() {
+            if (pending.isEmpty()) return
+            lexicon?.prepare(pending.map { it.word })
+            for (match in pending) {
+                if (exclude == null || !exclude(CompoundRhymeFilter.Entry(match.word, match.ipa, match.keys))) {
+                    visible += match
+                    if (visible.size > nextPageIndex) break
+                }
+            }
+            pending.clear()
+        }
+        val queries = plan.prefixes.map { prefix ->
+            val suffix = requireNotNull(prefix.tokens)
+            suffix to DictionaryTokenQuery(suffix, rhyme = true)
+        }
+        for (source in DictionarySource.entries) {
+            coroutineContext.ensureActive()
+            data.withSource(language, source) { database ->
+                for ((suffix, candidates) in queries) {
+                    // Many index hits have the wrong stress. Stream a sorted cursor once
+                    // and batch only the words that need a dictionary-backed split.
+                    database.readWhile(candidates.sql, candidates.arguments) { candidate, ipa, keys ->
+                        if (candidate !in seen && IpaSearchKeys.rimeTokens(keys, language) == suffix) {
+                            seen += candidate
+                            pending += DictionaryMatch(candidate, ipa, source.pronunciationSource, keys = keys)
+                            // If compound filtering leaves only a small gap, avoid
+                            // splitting another full page to find a single lookahead.
+                            val minimumBatch = if (lexicon == null) 1 else 12
+                            val remaining = nextPageIndex + 1 - visible.size
+                            if (pending.size >= remaining.coerceIn(minimumBatch, SCAN_LIMIT)) flush()
+                        }
+                        visible.size <= nextPageIndex
+                    }
+                    if (visible.size + pending.size > nextPageIndex) flush()
+                    if (visible.size > nextPageIndex) break
+                }
+            }
+            if (visible.size > nextPageIndex) break
+        }
+        flush()
+        return DictionarySearchResult(pronunciation,
+            visible.drop(firstIndex).take(PAGE_SIZE), visible.size > nextPageIndex)
     }
 
     private suspend fun collectRows(
@@ -207,7 +262,6 @@ internal class DictionarySearch(
         source: PronunciationSource,
         matches: MutableMap<String, DictionaryMatch>,
         enough: () -> Boolean,
-        lexicon: DictionaryLexicon? = null,
         nextPageIndex: Int? = null,
         validIpa: (IpaSearchKeys.Keys) -> Boolean,
     ) {
@@ -219,17 +273,14 @@ internal class DictionarySearch(
             val remaining = nextPageIndex?.let { (it - matches.size).coerceAtLeast(0) } ?: 0
             val batches = (remaining / SCAN_LIMIT + 1).coerceAtMost(MAX_TOKEN_BATCHES)
             val limit = batches * SCAN_LIMIT
-            val added = if (lexicon != null) mutableListOf<String>() else null
             val rows = database.read("$sql LIMIT $limit OFFSET $offset", args) { candidate, ipa, keys ->
                 if (candidate != input && candidate !in matches) {
                     if (validIpa(keys)) {
                         val match = DictionaryMatch(candidate, ipa, source, keys = keys)
                         matches[candidate] = match
-                        added?.add(candidate)
                     }
                 }
             }
-            if (added != null) lexicon?.prepare(added)
             if (rows < limit) break
             offset += rows
         }

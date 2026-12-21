@@ -18,14 +18,9 @@ internal object AssonanceFormFilter {
             val spelling = entry.word.lowercase(locale)
             Pronounced(entry, spelling, keys.assonance, IpaSearchKeys.phonemeTokens(keys), index)
         }
-        val root = PrefixNode()
-        pronounced.forEach { candidate ->
-            var node = root
-            candidate.spelling.forEach { letter ->
-                node = node.children.getOrPut(letter) { PrefixNode() }
-            }
-            node.entries += candidate
-        }
+        // A spelling can only extend an existing word. Look up eligible prefixes
+        // directly, without allocating a trie node and a map for every letter.
+        val bySpelling = pronounced.groupBy { it.spelling }
         val parents = IntArray(results.size) { it }
         val exactExtensions = IntArray(results.size)
         fun representative(index: Int): Int {
@@ -37,17 +32,12 @@ internal object AssonanceFormFilter {
             return current
         }
         for (candidate in pronounced) {
-            var node = root
-            for (letter in candidate.spelling) {
-                node = node.children.getValue(letter)
-                for (base in node.entries) {
-                    if (base === candidate) continue
-                    val shortInfinitive = language == "de" &&
-                        (candidate.spelling == "tun" || candidate.spelling == "sein") &&
-                        base.spelling == candidate.spelling.dropLast(1)
-                    if ((base.spelling.length < 4 && !shortInfinitive) ||
-                        base.spelling.length == candidate.spelling.length ||
-                        !compatible(base, candidate, language)) continue
+            val spelling = candidate.spelling
+            val start = if (language == "de" && (spelling == "tun" || spelling == "sein")) spelling.length - 1 else 4
+            for (length in start until spelling.length) {
+                val bases = bySpelling[spelling.substring(0, length)] ?: continue
+                for (base in bases) {
+                    if (!compatible(base, candidate, language)) continue
                     parents[representative(candidate.index)] = representative(base.index)
                     if (candidate.extendsPronunciationOf(base)) {
                         exactExtensions[base.index]++
@@ -101,11 +91,6 @@ internal object AssonanceFormFilter {
 
     private fun Pronounced.extendsPronunciationOf(base: Pronounced): Boolean =
         phonemes.size > base.phonemes.size && phonemes.take(base.phonemes.size) == base.phonemes
-
-    private class PrefixNode {
-        val children = mutableMapOf<Char, PrefixNode>()
-        val entries = mutableListOf<Pronounced>()
-    }
 
     private fun compatible(base: Pronounced, candidate: Pronounced, language: String): Boolean {
         if (base.assonance == candidate.assonance) return true

@@ -203,9 +203,11 @@ varied first rimes. Loose pairs use the original distance and source ordering.
 If a word remains unpaired, a clean pair can retain one input component.
 Pairs need not form natural phrases.
 
-`DoubleRhymeSearch.kt` rebuilds a deterministic selection before slicing pages.
-It scans indexed vowel buckets and pairs remaining words without a Cartesian
-product. Each section shows up to 60 results per page. Broad searches can still
+`DoubleRhymeSearch.kt` scans indexed vowel buckets and pairs remaining words
+without a Cartesian product. Each section shows up to 60 results per page.
+The search instance keeps the last completed selection for paging while the
+query and active dictionary files match. It releases the candidate buckets,
+lexicon and database handles after the search. Broad first searches can still
 require substantial work.
 
 ## Cancellation and distribution

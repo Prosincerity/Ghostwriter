@@ -25,9 +25,25 @@ internal object DoubleRhymePhonetics {
             }
         }
         val vowels = if (expanded) {
-            tokens.asReversed().map { IpaSearchKeys.assonance(it, "de", false) }.filter(String::isNotEmpty).joinToString(" ")
+            vowelKey(tokens)
         } else keys.assonance.replace("̯", "").replace('ɑ', 'a')
         return keys.copy(tokens = tokens, assonance = vowels)
+    }
+
+    // Fields have already been tokenized. Only complex fields need the IPA scanner.
+    fun vowelKey(tokens: List<String>): String = buildString {
+        for (index in tokens.indices.reversed()) {
+            val token = tokens[index]
+            val vowel = when {
+                IpaSearchKeys.vowelBase(token, "de") -> token
+                token.length == 1 && (token == "ˈ" || token == "ˌ" || IpaSearchKeys.pair(token, "de")) -> continue
+                token.endsWith('ː') && IpaSearchKeys.vowelBase(token.dropLast(1), "de") -> token
+                else -> IpaSearchKeys.assonance(token, "de", false)
+            }
+            if (vowel.isEmpty()) continue
+            if (isNotEmpty()) append(' ')
+            append(vowel)
+        }
     }
 
     /** 0: exact rime, 1: voicing difference, 2: vowel match, null: no match. */
@@ -54,11 +70,14 @@ internal object DoubleRhymePhonetics {
             val rime: List<String>?,
             val devoiced: List<String>?,
             val minimum: IpaSearchKeys.MatchMinimum,
+            val shortVowels: String,
             val onset: List<String>,
         )
         private val profiles = mutableMapOf<String, Profile?>()
-        private val queries = input.distinct().mapNotNull(::profile) + stored.distinct().map(::profile)
+        private val queries = (input.distinct().mapNotNull(::profile) + stored.map(::profile)).distinct()
         private val vowelKeys = queries.mapTo(mutableSetOf()) { it.vowels }
+
+        private val eligible = queries.filter { it.rime != null && it.minimum.accepts(it.rime, "de") }
 
         private fun profile(ipa: String): Profile? {
             if (!profiles.containsKey(ipa)) {
@@ -68,8 +87,9 @@ internal object DoubleRhymePhonetics {
         }
 
         private fun profile(keys: IpaSearchKeys.Keys): Profile {
+            val minimum = IpaSearchKeys.matchMinimum(keys, "de")
             val rime = IpaSearchKeys.rimeTokens(keys, "de")
-            return Profile(keys.assonance, rime, rime?.map(::devoice), IpaSearchKeys.matchMinimum(keys, "de"),
+            return Profile(keys.assonance, rime, rime?.map(::devoice), minimum, withoutLength(keys.assonance),
                 if (rankOnset && rime != null) IpaSearchKeys.phonemeTokens(keys).dropLast(rime.size) else emptyList())
         }
 
@@ -77,42 +97,46 @@ internal object DoubleRhymePhonetics {
 
         fun indexKeys() = indexVariants(vowelKeys, varyLength)
         fun matchesVowels(candidate: String): Boolean = profile(candidate)?.vowels in vowelKeys
-        fun matchesVowels(candidate: IpaSearchKeys.Keys) =
-            candidate.assonance in vowelKeys || withoutLength(candidate.assonance) in flexibleVowels
-        fun distance(candidate: String): Int? = profile(candidate)?.let { distance(it.vowels, it.rime) }
-        fun distance(candidate: IpaSearchKeys.Keys): Int? =
-            distance(candidate.assonance, IpaSearchKeys.rimeTokens(candidate, "de"))
-
-        private fun distance(vowels: String, rime: List<String>?): Int? {
-            if (rime == null) return null
-            var best: Int? = null
-            for (query in queries) {
-                if (query.vowels != vowels || query.rime == null) continue
-                if (!query.minimum.accepts(query.rime, "de") || !query.minimum.accepts(rime, "de")) continue
-                if (query.rime == rime) return 0
-                val devoiced = query.devoiced
-                val score = if (devoiced != null && devoiced.size == rime.size &&
-                    rime.indices.all { devoiced[it] == devoice(rime[it]) }) 1 else 2
-                if (best == null || score < best) best = score
-            }
-            return best
+        fun matchesIndexVowels(value: String): Boolean =
+            matchesVowelKey(value.replace("̯", "").replace('ɑ', 'a'))
+        fun matchesVowels(candidate: IpaSearchKeys.Keys) = matchesVowelKey(candidate.assonance)
+        private fun matchesVowelKey(value: String) =
+            value in vowelKeys || (varyLength && withoutLength(value) in flexibleVowels)
+        fun distance(candidate: String): Int? = profile(candidate)?.let {
+            it.rime?.let { rime -> score(it.vowels, rime, emptyList())?.legacyDistance }
         }
 
-        fun score(candidate: IpaSearchKeys.Keys): Score? {
-            val rime = IpaSearchKeys.rimeTokens(candidate, "de") ?: return null
+        fun distance(candidate: IpaSearchKeys.Keys): Int? = score(candidate)?.legacyDistance
+
+        fun score(candidate: IpaSearchKeys.Keys): Score? =
+            IpaSearchKeys.rimeTokens(candidate, "de")?.let { score(candidate, it) }
+
+        // A left rime is shared by many headwords. Its onset has no effect on ranking.
+        private val scores = mutableMapOf<Pair<String, List<String>>, Score?>()
+
+        fun score(candidate: IpaSearchKeys.Keys, rime: List<String>): Score? {
+            if (rankOnset) {
+                val onset = IpaSearchKeys.phonemeTokens(candidate).dropLast(rime.size)
+                return score(candidate.assonance, rime, onset)
+            }
+            val key = candidate.assonance to rime
+            if (!scores.containsKey(key)) scores[key] = score(candidate.assonance, rime, emptyList())
+            return scores[key]
+        }
+
+        private fun score(vowels: String, rime: List<String>, onset: List<String>): Score? {
             var best: Int? = null
             var bestOnset = 0
             var legacy: Int? = null
-            val onset = if (rankOnset) IpaSearchKeys.phonemeTokens(candidate).dropLast(rime.size) else emptyList()
-            for (query in queries) {
+            for (query in eligible) {
                 val queryRime = query.rime ?: continue
-                if (!query.minimum.accepts(queryRime, "de") || !query.minimum.accepts(rime, "de")) continue
-                val exactVowels = query.vowels == candidate.assonance
-                if (!exactVowels && (!varyLength || withoutLength(query.vowels) != withoutLength(candidate.assonance))) continue
+                if (!query.minimum.accepts(rime, "de")) continue
+                val exactVowels = query.vowels == vowels
+                if (!exactVowels && (!varyLength || query.shortVowels != withoutLength(vowels))) continue
                 if (exactVowels) {
                     val distance = when {
                         queryRime == rime -> 0
-                        query.devoiced == rime.map(::devoice) -> 1
+                        query.devoiced?.size == rime.size && rime.indices.all { query.devoiced[it] == devoice(rime[it]) } -> 1
                         else -> 2
                     }
                     legacy = minOf(legacy ?: distance, distance)
@@ -131,7 +155,7 @@ internal object DoubleRhymePhonetics {
     /** Stored indexes can omit syllabic schwas and mark diphthongs as nonsyllabic. */
     fun indexKeys(ipa: List<String>) = Matcher(ipa).indexKeys()
 
-    private fun withoutLength(value: String) = value.replace("ː", "")
+    private fun withoutLength(value: String) = if ('ː' in value) value.replace("ː", "") else value
 
     private fun indexVariants(vowels: Set<String>, varyLength: Boolean = false): Set<String> = buildSet {
         for (key in vowels) {
@@ -180,10 +204,10 @@ internal object DoubleRhymePhonetics {
         } else rime
         val first = expand(firstRime)
         val second = expand(secondRime)
-        var previous = IntArray(second.size + 1) { it * 3 }
+        val row = IntArray(second.size + 1) { it * 3 }
         for ((index, left) in first.withIndex()) {
-            val current = IntArray(second.size + 1)
-            current[0] = (index + 1) * 3
+            var diagonal = row[0]
+            row[0] = (index + 1) * 3
             for ((column, right) in second.withIndex()) {
                 val substitution = when {
                     left == right -> 0
@@ -192,10 +216,11 @@ internal object DoubleRhymePhonetics {
                     consonantGroups.any { left in it && right in it } -> 2
                     else -> 4
                 }
-                current[column + 1] = minOf(previous[column + 1] + 3, current[column] + 3, previous[column] + substitution)
+                val above = row[column + 1]
+                row[column + 1] = minOf(above + 3, row[column] + 3, diagonal + substitution)
+                diagonal = above
             }
-            previous = current
         }
-        return previous.last()
+        return row.last()
     }
 }

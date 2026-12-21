@@ -10,7 +10,7 @@ internal class GermanDecompounder(
     data class Part(val surface: String, val lemma: String, val linking: String = "")
 
     fun decompound(input: String): List<Part> {
-        val word = DictionaryHeadword.normalize(input)
+        val word = if (isLookupKey(input)) input else DictionaryHeadword.normalize(input)
         if (word.length > MAX_LENGTH || word.any { !it.isLetter() }) return listOf(Part(word, key(word)))
         val memo = mutableMapOf<Pair<String, Boolean>, List<Part>?>()
         fun split(text: String, modifier: Boolean): List<Part>? {
@@ -82,7 +82,14 @@ internal class GermanDecompounder(
         private val BOUND_HEADS = mapOf("nahme" to "nehmen")
         private fun stemForms(stem: String): List<String> =
             listOf(stem, stem + "e", stem + "en", stem + "n", stem.removeSuffix("l") + "eln")
-        fun key(word: String): String = DictionaryHeadword.normalize(word).lowercase(Locale.GERMAN)
+        private fun isLookupKey(word: String) = word.all { it in 'a'..'z' || it in "äöüß" }
+
+        fun key(word: String): String {
+            // The producer stores lowercase NFC words. Common German headwords
+            // already have the exact lookup spelling.
+            if (isLookupKey(word)) return word
+            return DictionaryHeadword.normalize(word).lowercase(Locale.GERMAN)
+        }
 
     }
 }

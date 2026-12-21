@@ -10,6 +10,7 @@ internal class DictionaryLexicon(private val data: DictionarySearchData, private
     private val words = mutableMapOf<String, MutableList<DictionaryMatch>>()
     private val decompositions = mutableMapOf<String, List<GermanDecompounder.Part>>()
     private var probes: MutableSet<String>? = null
+    private var needsLookup = false
     val decompounder = GermanDecompounder(
         pronunciations = { word -> request(word); words[word].orEmpty().mapNotNull { it.keys } },
         contains = { request(it); it in words },
@@ -22,17 +23,14 @@ internal class DictionaryLexicon(private val data: DictionarySearchData, private
             val unresolved = mutableListOf<String>()
             for (word in pending) {
                 coroutineContext.ensureActive()
-                val missing = mutableSetOf<String>()
-                probes = missing
+                needsLookup = false
+                probes = required
                 val parts = try { decompounder.decompound(word) } finally { probes = null }
-                if (missing.isEmpty()) decompositions[word] = parts else {
-                    required += missing
-                    unresolved += word
-                }
+                if (needsLookup) unresolved += word else decompositions[word] = parts
             }
             // Resolve only atoms visited by the splitter. Unknown heads prune their
             // modifiers; no eager enumeration of every interior substring is needed.
-            load(required)
+            loadKeys(required)
             pending = unresolved
         }
     }
@@ -41,11 +39,19 @@ internal class DictionaryLexicon(private val data: DictionarySearchData, private
         decompositions[word] ?: decompounder.decompound(word)
 
     private fun request(key: String) {
-        if (key !in checked) probes?.add(key)
+        if (key !in checked) {
+            needsLookup = true
+            probes?.add(key)
+        }
     }
 
     suspend fun load(inputs: Collection<String>) {
-        val missing = inputs.map(GermanDecompounder::key).distinct().filterNot { it in checked }
+        val missing = inputs.mapTo(mutableSetOf(), GermanDecompounder::key)
+        missing.removeAll(checked)
+        loadKeys(missing)
+    }
+
+    private suspend fun loadKeys(missing: Set<String>) {
         if (missing.isEmpty()) return
         val spellings = missing.flatMap { listOf(it, it.replaceFirstChar(Char::titlecase)) }.distinct()
         for (source in DictionarySource.entries) {

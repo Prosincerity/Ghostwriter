@@ -14,17 +14,30 @@ internal object CompoundRhymeFilter {
         decompound: ((String) -> List<GermanDecompounder.Part>)? = null,
         headPronunciations: (String) -> List<IpaSearchKeys.Keys> = { emptyList() },
     ): Set<String> {
-        if (language == "de") return germanExclusions(results, query, decompound, headPronunciations)
+        val split = decompound ?: if (language == "de") {
+            val vocabulary = (results + query).mapTo(mutableSetOf()) { GermanDecompounder.key(it.word) }
+            GermanDecompounder { it in vocabulary }::decompound
+        } else null
+        val exclude = exclusionTest(query, language, split, headPronunciations)
+        return results.filter(exclude).mapTo(mutableSetOf()) { it.word }
+    }
+
+    /** Consume ordered results once. Even an excluded compound can be a later word's base. */
+    fun exclusionTest(
+        query: List<Entry>, language: String,
+        decompound: ((String) -> List<GermanDecompounder.Part>)?,
+        headPronunciations: (String) -> List<IpaSearchKeys.Keys>,
+    ): (Entry) -> Boolean {
+        if (language == "de") return germanExclusions(query, requireNotNull(decompound), headPronunciations)
         val locale = Locale.forLanguageTag(language)
         fun pronounced(entry: Entry) = pronounce(entry, entry.word.lowercase(locale), language)
-        val seen = mutableMapOf<String, MutableList<Pronounced>>()
-        query.mapNotNull(::pronounced).forEach { seen.getOrPut(it.spelling) { mutableListOf() } += it }
-        val excluded = mutableSetOf<String>()
-        results.mapNotNull(::pronounced).forEach { candidate ->
-            if (repeatsWrittenEnding(candidate, seen, language)) excluded += candidate.entry.word
+        val seen = query.mapNotNull(::pronounced).groupByTo(mutableMapOf()) { it.spelling }
+        return check@{ entry ->
+            val candidate = pronounced(entry) ?: return@check false
+            val exclude = repeatsWrittenEnding(candidate, seen, language)
             seen.getOrPut(candidate.spelling) { mutableListOf() } += candidate
+            exclude
         }
-        return excluded
     }
 
     private fun repeatsWrittenEnding(
@@ -61,19 +74,17 @@ internal object CompoundRhymeFilter {
     }
 
     private fun germanExclusions(
-        results: List<Entry>, query: List<Entry>,
-        decompound: ((String) -> List<GermanDecompounder.Part>)?,
+        query: List<Entry>,
+        split: (String) -> List<GermanDecompounder.Part>,
         headPronunciations: (String) -> List<IpaSearchKeys.Keys>,
-    ): Set<String> {
-        val vocabulary = (results + query).map { GermanDecompounder.key(it.word) }.toSet()
-        val split = decompound ?: GermanDecompounder { it in vocabulary }::decompound
+    ): (Entry) -> Boolean {
         fun pronounced(entry: Entry) = pronounce(entry, GermanDecompounder.key(entry.word), "de")
         fun headRime(entry: Pronounced): List<String>? {
             val rime = entry.rime
             // These short rimes occur in many unrelated words, including false compound splits.
             if (rime != null && IpaSearchKeys.isShortGermanRime(rime)) return null
             val lastStress = entry.lastStress
-            return if (lastStress < 0) rime else {
+            return if (lastStress < 0 || entry.keys.tokens[lastStress] == "ˈ") rime else {
                 val keys = entry.keys
                 IpaSearchKeys.rimeTokens(keys.copy(tokens = keys.tokens.drop(lastStress)), "de")
             }
@@ -96,18 +107,15 @@ internal object CompoundRhymeFilter {
         val seenHeads = queryPronunciations.mapNotNull { entry ->
             headRime(entry)?.let { (compoundHead(entry, it) ?: entry.spelling) to it }
         }.toMutableSet()
-        return buildSet {
-            for (entry in results) {
-                val candidate = pronounced(entry) ?: continue
-                val rime = headRime(candidate) ?: continue
-                val compound = compoundHead(candidate, rime)
-                val head = (compound ?: candidate.spelling) to rime
-                if ((compound != null && head in seenHeads) || repeatsWrittenEnding(candidate, seenWords, "de")) {
-                    add(entry.word)
-                }
-                seenHeads += head
-                seenWords.getOrPut(candidate.spelling) { mutableListOf() } += candidate
-            }
+        return check@{ entry ->
+            val candidate = pronounced(entry) ?: return@check false
+            val rime = headRime(candidate) ?: return@check false
+            val compound = compoundHead(candidate, rime)
+            val head = (compound ?: candidate.spelling) to rime
+            val exclude = (compound != null && head in seenHeads) || repeatsWrittenEnding(candidate, seenWords, "de")
+            seenHeads += head
+            seenWords.getOrPut(candidate.spelling) { mutableListOf() } += candidate
+            exclude
         }
     }
 

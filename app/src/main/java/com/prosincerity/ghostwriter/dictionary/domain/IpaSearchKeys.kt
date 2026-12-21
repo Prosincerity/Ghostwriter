@@ -45,7 +45,9 @@ internal object IpaSearchKeys {
 
     data class Keys(val tokens: List<String>, val reversed: String, val assonance: String)
 
-    fun pair(value: String, language: String) = value in candidates.getValue(language)
+    fun pair(value: String, language: String) = if (value.length == 1) {
+        value in singleBases.getValue(language)
+    } else value in candidates.getValue(language)
     fun vowelBase(value: String?, language: String) = value in vowels.getValue(language)
 
     fun base(c: Char, language: String): String? {
@@ -58,14 +60,14 @@ internal object IpaSearchKeys {
 
     /** Project whole stored fields into the stress/phoneme sequence used for matching. */
     fun stored(reversed: String, assonance: String): Keys {
-        val tokens = buildList {
+        val tokens = buildList(reversed.length / 2 + 1) {
             IpaKeyCodec.forEachToken(reversed) { field ->
                 if (IpaKeyCodec.ignored(field)) return@forEachToken
                 var start = 0
                 while (start < field.length && (field[start] == 'ˈ' || field[start] == 'ˌ')) {
                     add(if (field[start++] == 'ˈ') "ˈ" else "ˌ")
                 }
-                if (start < field.length) add(field.substring(start))
+                if (start == 0) add(field) else if (start < field.length) add(field.substring(start))
             }
         }
         return Keys(tokens, reversed, assonance)
@@ -233,7 +235,7 @@ internal object IpaSearchKeys {
         }
     }
 
-    private fun isVowel(token: String, language: String): Boolean {
+    internal fun isVowel(token: String, language: String): Boolean {
         val first = token.firstOrNull { it !in prefixCharacters } ?: return false
         if (first in vowelInitials.getValue(language)) return true
         if (first in baseInitials.getValue(language) || first.toString() in stress || first.toString() in prosody) return false

@@ -6,10 +6,19 @@ import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 
 /** Reads on the caller's IO dispatcher and always closes the cursor, including on cancellation. */
-internal suspend fun SQLiteDatabase.readDictionaryRows(
+internal suspend inline fun SQLiteDatabase.readDictionaryRows(
     sql: String,
     args: Array<String>,
     onRow: (Cursor) -> Unit,
+): Int = readDictionaryRowsWhile(sql, args) {
+    onRow(it)
+    true
+}
+
+internal suspend inline fun SQLiteDatabase.readDictionaryRowsWhile(
+    sql: String,
+    args: Array<String>,
+    onRow: (Cursor) -> Boolean,
 ): Int {
     coroutineContext.ensureActive()
     var rows = 0
@@ -17,8 +26,8 @@ internal suspend fun SQLiteDatabase.readDictionaryRows(
         while (true) {
             coroutineContext.ensureActive()
             if (!cursor.moveToNext()) break
-            onRow(cursor)
             rows++
+            if (!onRow(cursor)) break
         }
     }
     return rows

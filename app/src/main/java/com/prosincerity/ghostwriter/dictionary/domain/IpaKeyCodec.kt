@@ -58,13 +58,20 @@ internal object IpaKeyCodec {
         return mirror(token).also { require(field(it) == field) { "Invalid dictionary IPA field" } }
     }
 
+    // One-character phonemes account for most stored fields. Share their decoded
+    // strings across rows, including the mirrored notation around a pronunciation.
+    private val singleFields = Array(0x300) { code ->
+        if (code == '\\'.code || whitespace(code)) null else mirror(code.toChar().toString())
+    }
+
     /** The index stores fields in reverse order. Visit them without a split list. */
     inline fun forEachToken(key: String, visit: (String) -> Unit) {
         if (key.isEmpty()) return
         var end = key.length
         while (end >= 0) {
             val space = key.lastIndexOf(' ', end - 1)
-            visit(decode(key.substring(space + 1, end)))
+            val single = if (end - space == 2) singleFields.getOrNull(key[end - 1].code) else null
+            visit(single ?: decode(key.substring(space + 1, end)))
             end = space
         }
     }

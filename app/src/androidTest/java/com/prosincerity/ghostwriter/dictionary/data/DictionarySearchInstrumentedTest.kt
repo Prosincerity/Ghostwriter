@@ -230,6 +230,7 @@ class DictionarySearchInstrumentedTest {
         assertEquals(rows.subList(540, 600).map { it.word }, result.matches.map { it.word })
         assertTrue(result.hasNext)
         assertEquals(1, data.queries)
+        assertEquals("Stop at the lookahead before reading the query word", 601, data.rowsRead)
     }
 
     @Test
@@ -783,7 +784,7 @@ class DictionarySearchInstrumentedTest {
             installed.withSource(language, source) { database ->
                 scan(DictionarySearchRows { sql, args, onRow ->
                     queries++
-                    database.read(sql, args, onRow).also { rowsRead += it }
+                    database.readWhile(sql, args, onRow).also { rowsRead += it }
                 })
             }
         }

@@ -4,6 +4,7 @@ import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 class DoubleRhymeSearchTest {
     @Test fun bestPronunciationWinsBeforeSourceAndSpellingTies() = runBlocking {
@@ -117,22 +118,11 @@ class DoubleRhymeSearchTest {
             listOf(row(left, "/ˈʃʁankɐ/"), row(right, "/ˈʁoːtə/"), row(left + right, "/ˈʃʁankɐˌʁoːtə/"))
         }
         val fixture = Fixture(listOf(row("Anker", "/ˈankɐ/"), row("Bote", "/ˈboːtə/")) + compounds)
-        var candidateReads = 0
-        val data = object : DictionarySearchData by fixture {
-            override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
-                fixture.withSource(language, source) { rows ->
-                    scan(DictionarySearchRows { sql, args, onRow ->
-                        if ("WHERE assonance_reversed" in sql) candidateReads++
-                        rows.read(sql, args, onRow)
-                    })
-                }
-            }
-        }
-        val result = DictionarySearch(data).search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
+        val result = DictionarySearch(fixture).search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
         assertEquals(compounds.filter { it.word.contains("rechts") && it.word.startsWith("links") }
             .sortedBy { it.word }.take(60).map { it.word }, result.matches.map { it.word })
         assertTrue(result.hasNext)
-        assertEquals("Both sections need the compound and standalone buckets", 6, candidateReads)
+        assertEquals("Both sections need the compound and standalone buckets", 6, fixture.candidateReads.get())
     }
     @Test fun pairingSkipsTheSameSpellingAndReservesWordsAcrossBothPositions() = runBlocking {
         // Artificial homograph rows isolate pairing order without asserting linguistic facts.
@@ -148,27 +138,25 @@ class DoubleRhymeSearchTest {
         val rows = listOf(row("Anker", "/ˈankɐ/"), row("Bote", "/ˈboːtə/")) +
             (0..204).flatMap { listOf(row("links$it", "/ˈʃʁankɐ/"), row("rechts$it", "/ˈʁoːtə/")) }
         val fixture = Fixture(rows)
-        var candidateReads = 0
-        val data = object : DictionarySearchData by fixture {
-            override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
-                fixture.withSource(language, source) { database ->
-                    scan(DictionarySearchRows { sql, args, onRow ->
-                        if ("WHERE assonance_reversed" in sql) candidateReads++
-                        database.read(sql, args, onRow)
-                    })
-                }
-            }
-        }
-        val result = DictionarySearch(data).search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
+        val search = DictionarySearch(fixture)
+        val result = search.search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
         assertEquals(60, result.matches.size)
         assertTrue(result.hasNext)
-        assertEquals("Three buckets across two sources need six indexed scans", 6, candidateReads)
+        assertEquals("Three buckets across two sources need six indexed scans", 6, fixture.candidateReads.get())
+        val next = search.search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME, 1)
+        assertEquals(60, next.matches.size)
+        assertEquals(result, search.search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME))
+        assertEquals("Paging reuses the completed selection", 6, fixture.candidateReads.get())
 
-        candidateReads = 0
-        val repeated = DictionarySearch(data).search("Anker Anker", "de", DictionarySearchMode.DOUBLE_RHYME)
+        fixture.revision++
+        assertEquals(result, search.search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME))
+        assertEquals("Replacing a dictionary invalidates the selection", 12, fixture.candidateReads.get())
+
+        fixture.candidateReads.set(0)
+        val repeated = DictionarySearch(fixture).search("Anker Anker", "de", DictionarySearchMode.DOUBLE_RHYME)
         assertEquals(60, repeated.matches.size)
         assertEquals(120, repeated.matches.flatMap { it.components }.distinct().size)
-        assertEquals("Identical anchors still need different length and onset matching rules", 6, candidateReads)
+        assertEquals("Identical anchors still need different length and onset matching rules", 6, fixture.candidateReads.get())
     }
     private fun row(word: String, ipa: String) = DictionaryMatch(word, ipa, PronunciationSource.WIKTIONARY)
     private val street = listOf(
@@ -261,12 +249,16 @@ class DoubleRhymeSearchTest {
     internal class Fixture(
         private val wiki: List<DictionaryMatch>, private val espeak: List<DictionaryMatch> = emptyList(),
     ) : DictionarySearchData {
+        val candidateReads = AtomicInteger()
+        var revision = 0
+        override fun version(language: String) = listOf(revision.toString())
         override val languages = setOf("de")
         override suspend fun lookup(word: String, language: String, generateIfMissing: Boolean): PronunciationResult? =
             wiki.filter { it.word.equals(word, ignoreCase = true) }.map { it.ipa }.takeIf { it.isNotEmpty() }
                 ?.let { PronunciationResult(it, PronunciationSource.WIKTIONARY) }
         override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
             scan(DictionarySearchRows { sql, args, onRow ->
+                if ("WHERE assonance_reversed" in sql) candidateReads.incrementAndGet()
                 val rows = if (source == DictionarySource.WIKTIONARY) wiki else espeak
                 val bounds = Regex("LIMIT (\\d+) OFFSET (\\d+)$").find(sql)?.groupValues
                 val batch = rows.filter {
