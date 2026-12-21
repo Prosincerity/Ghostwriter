@@ -60,6 +60,23 @@ class WaveformCacheTest {
         assertArrayEquals(peaks, WaveformCache.load(temporaryFolder.root, peaks.size))
     }
 
+    @Test fun partialFinalBlockMatchesExistingBigEndianCacheFormat() {
+        val peaks = IntArray(4097) { if (it == 4096) 32_768 else it }
+        val expected = temporaryFolder.newFile()
+        DataOutputStream(expected.outputStream().buffered()).use { output ->
+            output.writeInt(0x47574631)
+            output.writeInt(peaks.size)
+            peaks.forEach(output::writeShort)
+        }
+        assertTrue(WaveformCache.save(temporaryFolder.root, peaks.size, peaks))
+        val file = WaveformCache.file(temporaryFolder.root)
+        assertArrayEquals(expected.readBytes(), file.readBytes())
+        assertArrayEquals(peaks, WaveformCache.load(temporaryFolder.root, peaks.size))
+
+        file.writeBytes(expected.readBytes().apply { this[lastIndex] = 1 })
+        assertNull(WaveformCache.load(temporaryFolder.root, peaks.size))
+    }
+
     @Test fun corruptAndLegacyCachesAreRejectedForRegeneration() {
         val file = WaveformCache.file(temporaryFolder.root)
         for (bytes in listOf(
