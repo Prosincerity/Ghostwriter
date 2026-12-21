@@ -34,6 +34,9 @@ internal suspend fun unpackDictionaryArchive(
     val digest = MessageDigest.getInstance("SHA-256")
     source.open(asset.url).use { input ->
         val counted = object : FilterInputStream(DigestInputStream(input, digest)) {
+            // The outer use owns the download, including when the gzip constructor fails.
+            override fun close() = Unit
+
             override fun read(): Int {
                 val value = super.read()
                 if (value >= 0) compressedBytes++

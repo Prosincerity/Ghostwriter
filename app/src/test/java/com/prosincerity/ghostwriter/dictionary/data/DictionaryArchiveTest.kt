@@ -45,7 +45,7 @@ class DictionaryArchiveTest {
 
         assertEquals(asset.url, openedUrl)
         assertArrayEquals(payload, staging.readBytes())
-        assertTrue(input.closed)
+        assertEquals(1, input.closeCount)
         assertTrue(progress.isNotEmpty())
         assertTrue(progress.all { it.totalBytes == asset.sizeBytes && it.downloadedBytes in 1..asset.sizeBytes })
         assertTrue(progress.zipWithNext().all { (before, after) -> after.downloadedBytes > before.downloadedBytes })
@@ -78,7 +78,7 @@ class DictionaryArchiveTest {
             runBlocking { unpackDictionaryArchive(DictionaryArchiveSource { input }, asset(100), staging) {} }
         }
 
-        assertTrue(input.closed)
+        assertEquals(1, input.closeCount)
         assertFalse(staging.exists())
     }
 
@@ -91,7 +91,7 @@ class DictionaryArchiveTest {
             runBlocking { unpackDictionaryArchive(DictionaryArchiveSource { input }, asset(100), staging) {} }
         }
 
-        assertTrue(input.closed)
+        assertEquals(1, input.closeCount)
     }
 
     @Test
@@ -106,7 +106,7 @@ class DictionaryArchiveTest {
             }
         })
 
-        assertTrue(input.closed)
+        assertEquals(1, input.closeCount)
         assertTrue(staging.length() > 0)
     }
 
@@ -131,7 +131,7 @@ class DictionaryArchiveTest {
             copy.join()
 
             assertTrue(copy.isCancelled)
-            assertTrue(input.closed)
+            assertEquals(1, input.closeCount)
             assertTrue(staging.length() < payload.size)
         }
     }
@@ -151,7 +151,7 @@ class DictionaryArchiveTest {
             }
 
             assertTrue(failure.message.orEmpty().contains("format $version"))
-            assertTrue(input.closed)
+            assertEquals(1, input.closeCount)
             assertFalse(staging.exists())
             assertTrue(input.available() > bytes.size / 2)
         }
@@ -182,7 +182,7 @@ class DictionaryArchiveTest {
         }
 
         assertTrue(failure.message!!.contains("SHA-256"))
-        assertTrue(input.closed)
+        assertEquals(1, input.closeCount)
     }
 
     @Test
@@ -203,11 +203,11 @@ class DictionaryArchiveTest {
         DictionaryAsset("dictionary.db.gz", sizeBytes, "https://example.invalid/archive", sha256)
 
     private class TrackedInput(bytes: ByteArray) : ByteArrayInputStream(bytes) {
-        var closed = false
+        var closeCount = 0
             private set
 
         override fun close() {
-            closed = true
+            closeCount++
             super.close()
         }
     }
