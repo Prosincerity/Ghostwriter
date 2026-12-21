@@ -70,14 +70,22 @@ internal object ProjectLyricsStorage {
             require(keepCount in Settings.COUNT_OPTIONS)
             val files = List(10) { File(projectDir, "autosave${it + 1}.txt") }
             val newest = files.first()
+            fun saveNewest(): Snapshot {
+                writeSnapshot(newest, content, now)
+                return Snapshot(content, newest.lastModified())
+            }
+            var first = newest.snapshot()
+            if (first?.text == content) {
+                // Recovery may prefer a newer manual save or out-of-order backup.
+                val latest = loadLatest(projectDir) { if (it == newest) content else it.readText() }
+                if (latest != content) first = saveNewest()
+                // Only pruning needs to inspect the rest of the history on an unchanged tick.
+                if ((keepCount until files.size).none { files[it].isFile }) return@runCatching
+            }
             // The storage monitor serializes rotations. Track successful replacements
             // in slot order instead of reopening every backup after each copy.
-            val slots = files.mapTo(mutableListOf()) { it.snapshot() }
+            val slots = MutableList(files.size) { if (it == 0) first else files[it].snapshot() }
             fun distinctHistory() = slots.filterNotNull().sortedByDescending { it.time }.distinct()
-            fun saveNewest() {
-                writeSnapshot(newest, content, now)
-                slots[0] = Snapshot(content, newest.lastModified())
-            }
             if (slots.first()?.text != content) {
                 // Recovery can select any slot. Capture the newest readable
                 // history before writing over files that may contain it. Duplicate
@@ -85,7 +93,7 @@ internal object ProjectLyricsStorage {
                 val history = distinctHistory().take(keepCount - 1)
                 val pendingHistory = history.toMutableList()
                 // A failed current save must not overwrite any existing history.
-                saveNewest()
+                slots[0] = saveNewest()
                 for (index in 1 until keepCount) {
                     val dst = files[index]
                     // A failed copy may leave a draft only in memory after its
@@ -115,10 +123,6 @@ internal object ProjectLyricsStorage {
                         pendingHistory.remove(snapshot)
                     }
                 }
-            } else if (loadLatest(projectDir) != content) {
-                // Recovery may prefer a newer manual save or out-of-order backup.
-                // Reassert this edit without rotating away that recovery history.
-                saveNewest()
             }
             // Never prune the only surviving copy after a failed rotation.
             val retainedHistory = distinctHistory().take(keepCount)

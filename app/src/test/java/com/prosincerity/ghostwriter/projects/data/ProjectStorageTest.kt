@@ -585,6 +585,29 @@ class ProjectStorageTest {
     }
 
     @Test
+    fun unchangedAutosave_reassertsDraftBeforePruningOlderSlots() {
+        val project = tempFolder.newFolder()
+        for (slot in 1..5) {
+            File(project, "autosave$slot.txt").apply {
+                writeText("draft $slot")
+                assertTrue(setLastModified(10_000L - slot * 1_000L))
+            }
+        }
+        File(project, "lyrics.txt").apply {
+            writeText("manual")
+            assertTrue(setLastModified(10_000L))
+        }
+
+        assertTrue(ProjectLyricsStorage.rotateAndSave(project, "draft 1", 3, now = { 1L }))
+
+        assertEquals("draft 1", ProjectStorage.loadLatest(project))
+        assertEquals("draft 2", File(project, "autosave2.txt").readText())
+        assertEquals("draft 3", File(project, "autosave3.txt").readText())
+        assertFalse(File(project, "autosave4.txt").exists())
+        assertFalse(File(project, "autosave5.txt").exists())
+    }
+
+    @Test
     fun rotateAndSave_identicalContent_noOpsWithoutRotating() {
         val projectDir = tempFolder.newFolder("test_track")
         ProjectStorage.rotateAndSave(projectDir, "Verse 1", keepCount = 3)
