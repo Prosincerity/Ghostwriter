@@ -3,6 +3,7 @@ package com.prosincerity.ghostwriter.editor.ui
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,6 +40,22 @@ class LyricsNotepadTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun typingUpdatesTheNotepadWithoutRecomposingItsParent() {
+        var lyrics by mutableStateOf("First")
+        var compositions = 0
+        composeRule.setContent {
+            GhostwriterTheme {
+                SideEffect { compositions++ }
+                LyricsNotepad(lyrics = { lyrics }, onLyricsChange = { lyrics = it })
+            }
+        }
+        val before = composeRule.runOnIdle { compositions }
+        composeRule.onNodeWithText("First").performTextReplacement("Second")
+        composeRule.onNodeWithText("Second").assertExists()
+        composeRule.runOnIdle { assertEquals(before, compositions) }
+    }
+
+    @Test
     fun notepad_typographyChangesPreserveLyricsAndEditingUpdatesHoistedState() {
         var lyrics by mutableStateOf("")
         var owner = "first"
@@ -53,10 +70,10 @@ class LyricsNotepadTest {
         composeRule.setContent {
             GhostwriterTheme {
                 if (useDefaults) {
-                    LyricsNotepad(lyrics = lyrics, onLyricsChange = onLyricsChange)
+                    LyricsNotepad(lyrics = { lyrics }, onLyricsChange = onLyricsChange)
                 } else {
                     LyricsNotepad(
-                        lyrics = lyrics,
+                        lyrics = { lyrics },
                         onLyricsChange = onLyricsChange,
                         modifier = Modifier.fillMaxWidth(),
                         textSettings = settings,
@@ -109,7 +126,7 @@ class LyricsNotepadTest {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
                 GhostwriterTheme {
                     LyricsNotepad(
-                        lyrics = "One\nTwo",
+                        lyrics = { "One\nTwo" },
                         onLyricsChange = {},
                         modifier = Modifier.fillMaxWidth(),
                         textSettings = LyricTextSettings(fontSizeSp = 20, lineHeightMultiplier = 2f),
@@ -146,7 +163,7 @@ class LyricsNotepadTest {
             CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
                 GhostwriterTheme {
                     LyricsNotepad(
-                        lyrics = lyrics,
+                        lyrics = { lyrics },
                         onLyricsChange = {},
                         modifier = Modifier.width(220.dp),
                         textSettings = settings,

@@ -16,15 +16,11 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import com.prosincerity.ghostwriter.typography.LyricTextSettings
 
 /**
- * The state-hoisted lyrics editing surface.
- *
- * Keeping the notepad layout here leaves [EditorScreen][com.prosincerity.ghostwriter.editor.ui.EditorScreen]
- * responsible for persistence and screen-level behavior while this component can later arrange optional
- * syllable and bar-count gutters around the text field.
+ * Read the draft here so typing only invalidates the notepad composition.
  */
 @Composable
 internal fun LyricsNotepad(
-    lyrics: String,
+    lyrics: () -> String,
     onLyricsChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     textSettings: LyricTextSettings = LyricTextSettings(),
@@ -32,7 +28,7 @@ internal fun LyricsNotepad(
     val baseStyle = MaterialTheme.typography.bodyLarge
     val textStyle = remember(textSettings, baseStyle) { textSettings.toTextStyle(baseStyle) }
     TextField(
-        value = lyrics,
+        value = lyrics(),
         onValueChange = onLyricsChange,
         modifier = modifier,
         placeholder = {

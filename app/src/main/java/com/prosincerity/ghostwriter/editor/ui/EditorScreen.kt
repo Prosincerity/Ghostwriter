@@ -641,7 +641,7 @@ private fun LoadedEditor(
             )
 
             LyricsNotepad(
-                lyrics = latestLyrics(),
+                lyrics = { latestLyrics() },
                 onLyricsChange = { draft.value = it },
                 textSettings = lyricTextSettings,
                 modifier = Modifier
