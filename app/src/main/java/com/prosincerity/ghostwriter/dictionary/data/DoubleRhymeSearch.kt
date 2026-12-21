@@ -95,11 +95,9 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
         val clean = mutableListOf<DictionaryMatch>()
         val loose = mutableListOf<DictionaryMatch>()
         fun reserve(match: DictionaryMatch, quality: DoubleRhymeQuality) {
-            val left = GermanDecompounder.key(match.components[0])
-            val right = GermanDecompounder.key(match.components[1])
-            if (left == right || left in used || right in used) return
-            used += left
-            used += right
+            val words = match.components.ifEmpty { listOf(match.word) }.map(GermanDecompounder::key)
+            if (words.any { it in used } || (words.size == 2 && words[0] == words[1])) return
+            used += words
             val target = if (quality == DoubleRhymeQuality.CLEAN) clean else loose
             target += match.copy(doubleRhymeQuality = quality)
         }
@@ -121,22 +119,35 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
         lexicon.prepare(compounds.map { it.word })
         // Linked stems and multi-part modifiers can need extra lookups. Resolve
         // their surface forms in batches instead of opening both sources per word.
+        val attested = mutableListOf<ScoredCompound>()
+        val joined = anchors.joinToString("")
+        fun checkWholeWord(compound: DictionaryMatch) {
+            if (compound.word != joined && compound.word !in anchors) {
+                spanningWord(compound, leftMatcher, rightMatcher)?.let(attested::add)
+            }
+        }
         val splitCompounds = compounds.mapNotNull { compound ->
             coroutineContext.ensureActive()
             val parts = lexicon.decompound(compound.word)
-            if (parts.size < 2) return@mapNotNull null
+            if (parts.size < 2) {
+                checkWholeWord(compound)
+                return@mapNotNull null
+            }
             val surfaces = listOf(parts.dropLast(1).joinToString("") { it.surface }, parts.last().surface)
             compound.copy(components = surfaces)
         }
         lexicon.load(splitCompounds.flatMap { it.components })
-        val attested = mutableListOf<ScoredCompound>()
         for (compound in splitCompounds) {
             coroutineContext.ensureActive()
             val surfaces = compound.components
             if (identity(surfaces)) continue
             val leftEntries = lexicon.entries(surfaces[0])
             val rightEntries = lexicon.entries(surfaces[1])
-            if (leftEntries.isEmpty() || rightEntries.isEmpty()) continue
+            if (leftEntries.isEmpty() || rightEntries.isEmpty()) {
+                // A plausible stem does not guarantee a standalone pronunciation.
+                checkWholeWord(compound.copy(components = emptyList()))
+                continue
+            }
             val leftScore = leftEntries.bestScore(leftMatcher)
             val rightScore = rightEntries.bestScore(rightMatcher)
             val keys = DoubleRhymePhonetics.normalized(requireNotNull(compound.keys))
@@ -275,6 +286,25 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
             ?.copy(legacyDistance = scores.mapNotNull { it.legacyDistance }.minOrNull())
     }
 
+    /** A single headword can carry two marked beats without a lexical compound split. */
+    private fun spanningWord(
+        match: DictionaryMatch,
+        left: DoubleRhymePhonetics.Matcher,
+        right: DoubleRhymePhonetics.Matcher,
+    ): ScoredCompound? {
+        val tokens = DoubleRhymePhonetics.normalized(requireNotNull(match.keys)).tokens
+        val boundary = tokens.indexOfLast { it == "ˈ" || it == "ˌ" }
+        if (boundary <= 0 || tokens.take(boundary).none { it == "ˈ" || it == "ˌ" }) return null
+        val first = left.score(segment(tokens.take(boundary))) ?: return null
+        if (!first.close) return null
+        val second = right.score(segment(tokens.drop(boundary))) ?: return null
+        if (second.cost != 0) return null
+        return ScoredCompound(match, first.copy(legacyDistance = null), second.copy(legacyDistance = null))
+    }
+
+    private fun segment(tokens: List<String>) =
+        IpaSearchKeys.Keys(tokens, "", DoubleRhymePhonetics.vowelKey(tokens))
+
     private fun compoundScores(
         keys: IpaSearchKeys.Keys,
         rightEntries: List<DictionaryMatch>,
@@ -292,7 +322,6 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
                 .filter { it.size < sounds.size && sounds.takeLast(it.size) == it }.minOfOrNull { sounds.size - it.size }
                 ?: IpaSearchKeys.phonemeTokens(keys.tokens.take(vowels[1])).size
         }
-        fun segment(tokens: List<String>) = IpaSearchKeys.Keys(tokens, "", DoubleRhymePhonetics.vowelKey(tokens))
         val first = leftMatcher.score(segment(sounds.take(boundary))) ?: return null
         val second = rightMatcher.score(segment(sounds.drop(boundary))) ?: return null
         return first to second
@@ -306,7 +335,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
         if (keys.isEmpty()) return
         // A shorter indexed sequence can only regain a missing schwa from
         // a syllabic consonant. Skip the other rows before decoding their IPA.
-        val reduced = keys.filter { !matcher.matchesIndexVowels(it) }
+        val reduced = keys.filter { "ɐ̯" !in it && !matcher.matchesIndexVowels(it) }
             .takeIf { keys.size + it.size <= 999 }.orEmpty() // Respect SQLite's variable limit.
         fun placeholders(count: Int) = List(count) { "?" }.joinToString(",")
         val schwaFilter = if (reduced.isEmpty()) "" else

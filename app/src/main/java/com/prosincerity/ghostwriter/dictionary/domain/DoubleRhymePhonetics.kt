@@ -8,14 +8,25 @@ internal object DoubleRhymePhonetics {
     fun keys(ipa: String): IpaSearchKeys.Keys? =
         IpaSearchKeys.fromIpa(ipa, "de")?.let(::normalized)
 
-    /** Treat syllabic consonants as schwa + consonant for German loose rhymes only. */
+    /** Expand syllabic consonants and keep a vocalized R in its preceding syllable. */
     fun normalized(keys: IpaSearchKeys.Keys): IpaSearchKeys.Keys {
         if (!needsNormalization(keys.assonance) &&
             keys.tokens.none { needsNormalization(it) || it in syllabicConsonants }) return keys
 
         var expanded = false
-        val tokens = buildList {
+        val tokens = buildList<String> {
             for (field in keys.tokens) {
+                // Both a joined vowel + R and separate IPA fields occur in the index.
+                if (field.endsWith("ɐ̯")) {
+                    val joined = field.removeSuffix("ɐ̯").replace('ɑ', 'a')
+                    val vowel = joined.ifEmpty { lastOrNull().orEmpty() }
+                    if (IpaSearchKeys.isVowel(vowel, "de")) {
+                        if (joined.isNotEmpty()) add(joined)
+                        add("ʁ")
+                        expanded = true
+                        continue
+                    }
+                }
                 val token = if (needsNormalization(field)) field.replace("̯", "").replace('ɑ', 'a') else field
                 if (token in syllabicConsonants) {
                     add("ə")
@@ -50,13 +61,15 @@ internal object DoubleRhymePhonetics {
     fun distance(input: List<String>, candidate: String): Int? = Matcher(input).distance(candidate)
 
     /** Compile query pronunciations once and analyse each distinct candidate IPA once per anchor. */
-    data class Score(val cost: Int, val legacyDistance: Int?, val onsetCost: Int = 0) {
+    data class Score(val cost: Int, val legacyDistance: Int?, val onsetCost: Int, val reducedOrSingle: Boolean) {
         val strong get() = cost <= 1
         val close get() = cost <= 3
     }
 
     fun clean(left: Score, right: Score): Boolean =
-        right.strong || (left.close && right.close)
+        // A strong finish allows a substitution (4) plus an insertion (3)
+        // for monosyllables and reduced endings. Full syllables need a close match.
+        (left.close && right.close) || (right.strong && left.reducedOrSingle && left.cost <= 7)
 
     class Matcher(
         input: List<String>,
@@ -72,6 +85,7 @@ internal object DoubleRhymePhonetics {
             val minimum: IpaSearchKeys.MatchMinimum,
             val shortVowels: String,
             val onset: List<String>,
+            val vocalizedVowels: String?,
         )
         private val profiles = mutableMapOf<String, Profile?>()
         private val queries = (input.distinct().mapNotNull(::profile) + stored.map(::profile)).distinct()
@@ -89,13 +103,21 @@ internal object DoubleRhymePhonetics {
         private fun profile(keys: IpaSearchKeys.Keys): Profile {
             val minimum = IpaSearchKeys.matchMinimum(keys, "de")
             val rime = IpaSearchKeys.rimeTokens(keys, "de")
+            val onset = if (rankOnset && rime != null) {
+                IpaSearchKeys.phonemeTokens(keys).dropLast(rime.size)
+            } else emptyList()
+            // The producer indexes vocalized R as a vowel even when it shares
+            // an IPA field with the preceding vowel. Probe both spellings.
+            val vocalized = if ("ʁ" in keys.tokens) vowelKey(keys.tokens.mapIndexed { i, token ->
+                if (token == "ʁ" && i > 0 && IpaSearchKeys.isVowel(keys.tokens[i - 1], "de")) "ɐ̯" else token
+            }) else null
             return Profile(keys.assonance, rime, rime?.map(::devoice), minimum, withoutLength(keys.assonance),
-                if (rankOnset && rime != null) IpaSearchKeys.phonemeTokens(keys).dropLast(rime.size) else emptyList())
+                onset, vocalized)
         }
 
         private val flexibleVowels = if (varyLength) vowelKeys.mapTo(mutableSetOf(), ::withoutLength) else emptySet()
 
-        fun indexKeys() = indexVariants(vowelKeys, varyLength)
+        fun indexKeys() = indexVariants(vowelKeys + queries.mapNotNull { it.vocalizedVowels }, varyLength)
         fun matchesVowels(candidate: String): Boolean = profile(candidate)?.vowels in vowelKeys
         fun matchesIndexVowels(value: String): Boolean =
             matchesVowelKey(value.replace("̯", "").replace('ɑ', 'a'))
@@ -148,7 +170,7 @@ internal object DoubleRhymePhonetics {
                     bestOnset = onsetCost
                 }
             }
-            return best?.let { Score(it, legacy, bestOnset) }
+            return best?.let { Score(it, legacy, bestOnset, ' ' !in vowels || vowels.startsWith("ə ")) }
         }
     }
 

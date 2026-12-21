@@ -7,6 +7,38 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class DoubleRhymeSearchTest {
+    @Test fun vocalizedRDoesNotIntroduceAnExtraSyllable() = runBlocking {
+        val rows = listOf(row("Fertu", "[ˈfeːɐ̯tu]"), row("Mel", "[mɛl]"),
+            row("Bertu", "[ˈbeːʁtu]"), row("Fereru", "[ˈfeːɐʁu]"), row("Zel", "[zɛl]"),
+            row("Rel", "[ʁɛl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Fertu Mel", "de", DictionarySearchMode.DOUBLE_RHYME)
+        val clean = result.matches.filter { it.doubleRhymeQuality == DoubleRhymeQuality.CLEAN }
+        assertTrue(clean.any { "Bertu" in it.components })
+        assertFalse(clean.any { "Fereru" in it.components })
+    }
+
+    @Test fun oneHeadwordCanSpanBothRimesWithoutInventingComponentWords() = runBlocking {
+        val rows = listOf(row("Fertu", "[ˈfeːɐ̯tu]"), row("Mel", "[mɛl]"),
+            row("Bertuzel", "[ˌbeʁtuˈzɛl]"), row("Bertuke", "[ˌbeʁtuˈkɛ]"),
+            row("Bertuzels", "[ˌbeʁtuˈzɛls]"), row("Besuzel", "[ˌbesuˈzɛl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Fertu Mel", "de", DictionarySearchMode.DOUBLE_RHYME)
+        // A guessed stem with a dropped e cannot be used as evidence for a lexical split.
+        val guessed = Fixture(rows + row("Bertue", "[ˈbeʁtuə]") + row("Zel", "[zɛl]"))
+        val withStem = DictionarySearch(guessed).search("Fertu Mel", "de", DictionarySearchMode.DOUBLE_RHYME)
+        val word = result.matches.single()
+        assertTrue(word in withStem.matches)
+        assertEquals("Bertuzel", word.word)
+        assertTrue(word.components.isEmpty())
+        assertEquals(DoubleRhymeQuality.CLEAN, word.doubleRhymeQuality)
+    }
+
+    @Test fun exactFinalRimeCannotRescueAnUnrelatedFirstRime() = runBlocking {
+        val rows = listOf(row("Fetu", "[ˈfeːtu]"), row("Mel", "[mɛl]"),
+            row("Beskums", "[ˈbeːskums]"), row("Zel", "[zɛl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Fetu Mel", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals(DoubleRhymeQuality.LOOSE, result.matches.single().doubleRhymeQuality)
+    }
+
     @Test fun bestPronunciationWinsBeforeSourceAndSpellingTies() = runBlocking {
         val wiki = listOf(row("Bande", "/ˈbandə/"), row("Bote", "/ˈboːtə/"),
             row("Kante", "/ˈkantə/"), row("Note", "/ˈnoːtə/"))

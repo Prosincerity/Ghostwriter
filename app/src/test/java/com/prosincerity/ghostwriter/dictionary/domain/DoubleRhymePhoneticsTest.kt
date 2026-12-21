@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DoubleRhymePhoneticsTest {
+    @Test fun joinedAndSeparateVocalizedRFieldsMatchConsonantalRInEitherDirection() {
+        val matcher = DoubleRhymePhonetics.Matcher(listOf("[ˈfeːʁtu]"))
+        assertTrue("u ɐ̯ eː" in matcher.indexKeys())
+        for (ipa in listOf("[ˈbeːɐ̯tu]", "[ˈbeː.ɐ̯tu]")) {
+            assertEquals(ipa, 0, matcher.distance(ipa))
+            assertTrue("u eː" in DoubleRhymePhonetics.indexKeys(listOf(ipa)))
+        }
+    }
+
     @Test fun affricateCostsAccountForBothConsonantSounds() {
         val matcher = DoubleRhymePhonetics.Matcher(listOf("/klɔx/"))
         val simple = requireNotNull(matcher.score(requireNotNull(DoubleRhymePhonetics.keys("/pʁɔn/"))))

@@ -189,18 +189,25 @@ dictionary cannot split, the app shows its available IPA and asks for two words
 or a compound it can split.
 
 Results have two sections. Clean double rhymes require both complete vowel
-patterns and either a strong final rime or close rimes on both anchors.
-The first anchor may vary vowel length. Consonant voicing, related consonants,
-and additions or omissions incur different costs. The onset of the second
+patterns and close rimes on both anchors. A strong final rime allows more
+variation on a first anchor with just one vowel or a final schwa, up to the
+cost of one substitution and one insertion. The first anchor may vary vowel
+length. Consonant voicing, related consonants, and additions or omissions
+incur different costs. The onset of the second
 anchor and agreement among stored pronunciation variants help rank equally
 close alternatives. Loose double rhymes retain
 the original complete-vowel matcher, including arbitrary consonant differences.
 Each anchor still meets the shared phoneme and vowel minimums. Syllabic
-consonants, diphthong marks, and German `ɑ`/`a` are normalized.
+consonants, diphthong marks, and German `ɑ`/`a` are normalized. A vocalized
+R after a vowel stays in that syllable and can match consonantal /ʁ/.
 
 Compound input favors anchor pronunciations consistent with the whole word.
 For attested two-vowel compounds whose standalone parts differ in pronunciation,
-clean matching can use the actual compound pronunciation.
+clean matching can use the actual compound pronunciation. A single headword
+without a verifiable split can also match when its pronunciation marks two
+beats. The part before the last stress must match the first anchor closely
+and the final rime must be exact. The result shows just the headword and
+reserves that spelling across both groups.
 
 Attested compounds show their parts underneath; free pairs use `+`.
 Component spellings occur at most once, ignoring case, across sources and pages.
