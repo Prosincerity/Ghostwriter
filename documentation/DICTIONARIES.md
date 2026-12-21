@@ -91,7 +91,7 @@ deduplicate result words. Different spellings may share a pronunciation.
 
 | Mode | Match |
 | --- | --- |
-| Rhyme | Full stressed-vowel-through-end sequence, without shortening |
+| Rhyme | Full stressed-vowel-through-end sequence, followed by separate German ending matches when eligible |
 | Assonance | Complete vowel sequence, followed by shorter vowel suffixes |
 | Word prefix | Written beginning, case-sensitive |
 | Word suffix | Phoneme endings, longer matches first |
@@ -107,6 +107,15 @@ single vowel, two adjacent vowels, and a vowel followed by consonants. It checks
 indexed spellings of the stressed diphthong, such as /aʊ/ and /aʊ̯/, and final R
 after a long vowel, such as /iːr/, /iːɾ/, and /iːɐ̯/. Pronunciation variants are
 evaluated independently.
+
+For German words with a later long vowel, **Ending matches** follow the full
+rhymes. This lets a name with early stress match a shorter word when the last
+syllable is emphasized in a lyric. The last vowel, including its length, and
+all following sounds must agree. Single-vowel words come first. Longer words
+must also match the complete vowel pattern, allowing length differences before
+the ending. When variants differ by a final plural or genitive /s/, only the
+shorter ending supplies this additional group. The two groups share a page
+and never repeat a headword.
 
 English and Turkish Rhyme, Word suffix, and each Double-rhyme anchor apply
 minimum overlap rules. A single-vowel input of up to four phonemes permits short

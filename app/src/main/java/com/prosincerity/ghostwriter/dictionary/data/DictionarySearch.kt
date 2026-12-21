@@ -26,6 +26,7 @@ internal data class DictionarySearchResult(
     val matches: List<DictionaryMatch>,
     val hasNext: Boolean = false,
     val inputHint: String? = null,
+    val endingMatches: Int = 0,
 )
 
 /** Reads the producer's existing indexes; no database is modified. */
@@ -250,8 +251,56 @@ internal class DictionarySearch(
             if (visible.size > nextPageIndex) break
         }
         flush()
-        return DictionarySearchResult(pronunciation,
-            visible.drop(firstIndex).take(PAGE_SIZE), visible.size > nextPageIndex)
+        val fullCount = visible.size
+        if (language == "de" && fullCount <= nextPageIndex) {
+            visible += endingMatches(queryKeys, seen, nextPageIndex + 1 - fullCount)
+        }
+        val page = visible.drop(firstIndex).take(PAGE_SIZE)
+        val fullOnPage = (fullCount - firstIndex).coerceIn(0, page.size)
+        return DictionarySearchResult(pronunciation, page, visible.size > nextPageIndex,
+            endingMatches = page.size - fullOnPage)
+    }
+
+    /** Keep a later long vowel and its complete coda. Never shorten a reduced ending. */
+    private suspend fun endingMatches(
+        query: List<IpaSearchKeys.Keys>, seen: Set<String>, limit: Int,
+    ): List<DictionaryMatch> {
+        fun pattern(vowels: String) = vowels.replace("ː", "").replace('ɑ', 'a')
+        val endings = query.mapNotNull { keys ->
+            val rime = IpaSearchKeys.rimeTokens(keys, "de") ?: return@mapNotNull null
+            val last = rime.indexOfLast { IpaSearchKeys.isVowel(it, "de") }
+            if (last <= 0 || !rime[last].endsWith('ː')) return@mapNotNull null
+            rime.drop(last) to pattern(keys.assonance)
+        }.groupBy({ it.first }, { it.second })
+        if (endings.isEmpty()) return emptyList()
+
+        val single = linkedMapOf<String, DictionaryMatch>()
+        val longer = linkedMapOf<String, DictionaryMatch>()
+        for ((suffix, patterns) in endings) {
+            // A dictionary can include inflected variants of the same headword.
+            // Avoid adding an entire extra family for a trailing genitive or plural s.
+            if (suffix.last() == "s" && suffix.dropLast(1) in endings) continue
+            val candidates = DictionaryTokenQuery(suffix, rhyme = true, singleVowelFirst = true)
+            for (source in DictionarySource.entries) {
+                data.withSource("de", source) { database ->
+                    database.readWhile(candidates.sql, candidates.arguments) { word, ipa, keys ->
+                        val mono = ' ' !in keys.assonance
+                        if (!mono && longer.size >= limit) return@readWhile false
+                        if (word !in seen && word !in single && (mono || pattern(keys.assonance) in patterns) &&
+                            IpaSearchKeys.phonemeTokens(keys).takeLast(suffix.size) == suffix) {
+                            val match = DictionaryMatch(word, ipa, source.pronunciationSource, keys = keys)
+                            if (mono) {
+                                single[word] = match
+                                longer.remove(word)
+                            } else longer.putIfAbsent(word, match)
+                        }
+                        single.size < limit
+                    }
+                }
+                if (single.size >= limit) return single.values.toList()
+            }
+        }
+        return (single.values + longer.values).take(limit)
     }
 
     private suspend fun collectRows(

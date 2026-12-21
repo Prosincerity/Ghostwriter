@@ -7,9 +7,12 @@ import com.prosincerity.ghostwriter.dictionary.domain.IpaKeyCodec
  * skips notation. A finished field matches equality or the interval [key + ' ', key + '!').
  * Partial-field probes handle attached stress and eSpeak's parenthesized language switches.
  */
-internal class DictionaryTokenQuery(suffix: List<String>, rhyme: Boolean) {
+internal class DictionaryTokenQuery(suffix: List<String>, rhyme: Boolean, singleVowelFirst: Boolean = false) {
     val arguments = arrayOf(IpaKeyCodec.serialize(suffix) + " ")
-    private val order = if (rhyme) "length(ipa_reversed), " else ""
+    private val order = buildString {
+        if (singleVowelFirst) append("instr(assonance_reversed, ' ') > 0, ")
+        if (rhyme) append("length(ipa_reversed), ")
+    }
     val sql = """
         WITH RECURSIVE options(state, dest, mark, sound) AS (VALUES $options),
         walk(prefix, rest, state) AS (

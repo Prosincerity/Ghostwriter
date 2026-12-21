@@ -436,6 +436,49 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun germanLongUnstressedEndingsFollowFullRhymesAcrossSources() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(dir, "wiktionary.db"), listOf(
+            germanRow("zelum", "[ˈzeːluːm]"), germanRow("zelum", "[ˈzeːluːms]"),
+            germanRow("rums", "[ʁuːms]"), germanRow("felum", "[ˈfeːluːm]"),
+            germanRow("retum", "[ˈʁetuːm]"), germanRow("fatum", "[ˈfaːtuːm]"),
+            germanRow("selu", "[ˈzeːluː]"), germanRow("mut", "[muːt]"),
+        ))
+        database(File(dir, "espeak.db"), listOf(
+            germanRow("rum", "ʁˈuːm"), germanRow("felum", "fˈeːluːm"),
+            germanRow("tu", "tˈuː"), germanRow("zum", "tsˈʊm"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+        fun matches(query: String) = runBlocking {
+            val result = search.search(query, "de", DictionarySearchMode.RHYME)
+            if (query == "Zelum") assertEquals(2, result.endingMatches)
+            result.matches.map { it.word }
+        }
+        assertEquals(listOf("felum", "rum", "retum"), matches("Zelum"))
+        assertEquals(listOf("tu"), matches("Selu"))
+        assertEquals(emptyList<String>(), matches("rum"))
+    }
+
+    @Test
+    fun endingMatchesPageAfterFullRhymesWithoutRepeatingWords() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        val mono = (0..60).map { germanRow("short$it", "[tuː]") }
+        database(File(dir, "wiktionary.db"), listOf(germanRow("zelu", "[ˈzeːluː]"),
+            germanRow("felu", "[ˈfeːluː]"), germanRow("retu", "[ˈʁetuː]")) + mono.first())
+        database(File(dir, "espeak.db"), mono)
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+        val pages = (0..1).map { runBlocking { search.search("zelu", "de", DictionarySearchMode.RHYME, it) } }
+        assertEquals(listOf(59, 3), pages.map { it.endingMatches })
+        assertEquals(listOf(true, false), pages.map { it.hasNext })
+        val words = pages.flatMap { it.matches }.map { it.word }
+        assertEquals("felu", words.first())
+        assertEquals("retu", words.last())
+        assertEquals(63, words.distinct().size)
+    }
+
+    @Test
     fun germanRhymeSearchChecksSoundsBeforeTheSharedUnstressedEnding() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }

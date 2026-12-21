@@ -97,6 +97,12 @@ internal fun DictionaryScreen(
         if (mode == DictionarySearchMode.DOUBLE_RHYME && result != null && result.inputHint == null) {
             val (loose, clean) = result.matches.partition { it.doubleRhymeQuality == DoubleRhymeQuality.LOOSE }
             listOf("Clean double rhymes" to clean, "Loose double rhymes (vowel matches)" to loose)
+        } else if (mode == DictionarySearchMode.RHYME && result != null && result.endingMatches > 0) {
+            val full = result.matches.size - result.endingMatches
+            buildList {
+                if (full > 0) add("Full rhymes" to result.matches.take(full))
+                add("Ending matches" to result.matches.drop(full))
+            }
         } else listOf(null to result?.matches.orEmpty())
     }
     val page = searchState.page
@@ -292,7 +298,7 @@ internal fun DictionaryScreen(
                         found.inputHint?.let { hint ->
                             item { Text(hint, style = MaterialTheme.typography.bodyMedium) }
                         }
-                        if (found.inputHint == null && mode != DictionarySearchMode.DOUBLE_RHYME) item {
+                        if (found.inputHint == null && found.endingMatches == 0 && mode != DictionarySearchMode.DOUBLE_RHYME) item {
                             Text(
                                 "Matches (${found.matches.size})",
                                 style = MaterialTheme.typography.titleMedium,

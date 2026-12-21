@@ -107,6 +107,26 @@ class DictionaryScreenTest {
     }
 
     @Test
+    fun rhymeLabelsWeakerEndingsSeparately() {
+        composeRule.setContent {
+            GhostwriterTheme {
+                DictionaryScreen(onBack = {}, onOpenDownloads = {}, installedLanguages = listOf("de"),
+                    search = { _, _, _, _ ->
+                        DictionarySearchResult(null, listOf(
+                            DictionaryMatch("felum", "[ˈfeːluːm]", PronunciationSource.WIKTIONARY),
+                            DictionaryMatch("rum", "ʁˈuːm", PronunciationSource.ESPEAK_DATABASE),
+                        ), endingMatches = 1)
+                    })
+            }
+        }
+        composeRule.onNodeWithTag("Dictionary search options").assertExists()
+        composeRule.onNodeWithText("Word").performTextInput("zelum")
+        composeRule.onNodeWithText("Search").performClick()
+        composeRule.onNodeWithText("Full rhymes (1)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Ending matches (1)").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun doubleRhymeDisplaysCleanAndLooseSections() {
         composeRule.setContent {
             GhostwriterTheme {
