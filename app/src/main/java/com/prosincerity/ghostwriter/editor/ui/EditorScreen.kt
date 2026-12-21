@@ -53,6 +53,9 @@ import com.prosincerity.ghostwriter.editor.data.EditorSaveQueue
 import com.prosincerity.ghostwriter.editor.data.importProjectBeat
 import com.prosincerity.ghostwriter.projects.data.ProjectMetadata
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
+import com.prosincerity.ghostwriter.typography.LyricTextSettings
+import com.prosincerity.ghostwriter.typography.SystemFontCatalog
+import com.prosincerity.ghostwriter.typography.SystemFontFile
 import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRole
 import com.prosincerity.ghostwriter.waveform.domain.moveMarker
@@ -104,9 +107,13 @@ fun EditorScreen(
                 val lyrics = restored ?: EditorSaveQueue.process.pendingLyrics(directory)
                     ?: ProjectStorage.loadLatest(directory)
                 val metadata = ProjectStorage.loadMetadata(directory, projectTitle)
+                val textSettings = AppSettings.getLyricTextSettings(context)
+                // Populate the single-face cache before the notepad requests its text style.
+                (textSettings.fontFamily as? SystemFontFile)?.let(SystemFontCatalog::typeface)
                 EditorProject(
                     directory, metadata, ProjectStorage.getProjectBeatFile(directory, metadata),
                     ProjectStorage.waveformCacheDirectory(context, directory),
+                    textSettings, AppSettings.getAutosaveIntervalSeconds(context), AppSettings.getAutosaveCount(context),
                 ) to lyrics
             }
             draft.value = lyrics
@@ -136,6 +143,9 @@ private class EditorProject(
     val metadata: ProjectMetadata,
     val beat: File?,
     val waveformDirectory: File,
+    val textSettings: LyricTextSettings,
+    val autosaveIntervalSeconds: Int,
+    val autosaveCount: Int,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -156,12 +166,10 @@ private fun LoadedEditor(
     val waveformDirectory = project.waveformDirectory
     val playback = rememberBeatPlayback(projectId, projectTitle)
     val haptics = LocalHapticFeedback.current
-    val lyricTextSettings = remember(context) { AppSettings.getLyricTextSettings(context) }
     val coroutineScope = rememberCoroutineScope()
     val lyricsSession = remember(projectDir, projectTitle) { EditorLyricsSession(projectDir, projectTitle, persistLyrics) }
 
-    var intervalSeconds by remember { mutableIntStateOf(AppSettings.getAutosaveIntervalSeconds(context)) }
-    var keepCount by remember { mutableIntStateOf(AppSettings.getAutosaveCount(context)) }
+    var keepCount by remember(project) { mutableIntStateOf(project.autosaveCount) }
 
     var metadata by remember(projectId) {
         mutableStateOf(project.metadata)
@@ -194,7 +202,6 @@ private fun LoadedEditor(
     var markerToEdit by remember(projectId) { mutableStateOf<WaveformMarker?>(null) }
     // Read the text state directly: lifecycle callbacks can precede recomposition.
     fun latestLyrics(): String = checkNotNull(draft.value)
-    val latestKeepCount = rememberUpdatedState(keepCount)
     val latestWaveformCancellation = rememberUpdatedState(waveformCancellation)
     fun reportStorageFailure() {
         val report = {
@@ -217,7 +224,7 @@ private fun LoadedEditor(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 val content = latestLyrics()
-                val backups = latestKeepCount.value
+                val backups = keepCount
                 queueSave(content) { lyricsSession.autosave(content, backups) }
             }
         }
@@ -484,6 +491,7 @@ private fun LoadedEditor(
     // change made in the Settings screen takes effect from the next tick
     // onward (the cycle already in progress finishes on its old interval).
     LaunchedEffect(projectId) {
+        var intervalSeconds = project.autosaveIntervalSeconds
         while (true) {
             delay(intervalSeconds.seconds)
             intervalSeconds = AppSettings.getAutosaveIntervalSeconds(context)
@@ -501,7 +509,7 @@ private fun LoadedEditor(
         onDispose {
             latestWaveformCancellation.value?.set(true)
             val content = latestLyrics()
-            val backups = latestKeepCount.value
+            val backups = keepCount
             queueSave(content) { lyricsSession.finish(content, backups) }
         }
     }
@@ -643,7 +651,7 @@ private fun LoadedEditor(
             LyricsNotepad(
                 lyrics = { latestLyrics() },
                 onLyricsChange = { draft.value = it },
-                textSettings = lyricTextSettings,
+                textSettings = project.textSettings,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)

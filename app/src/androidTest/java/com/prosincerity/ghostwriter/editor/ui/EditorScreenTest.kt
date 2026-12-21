@@ -153,7 +153,17 @@ class EditorScreenTest {
         val title = uniqueProjectTitle("Background open")
         val visible = mutableStateOf(true)
         val openedOnMain = java.util.concurrent.atomic.AtomicBoolean(false)
+        val preferencesOnMain = java.util.concurrent.atomic.AtomicBoolean(false)
         val trackingContext = object : ContextWrapper(context) {
+            override fun getApplicationContext(): Context = this
+
+            override fun getSharedPreferences(name: String, mode: Int): android.content.SharedPreferences {
+                if (name == com.prosincerity.ghostwriter.settings.Settings.PREFS_NAME &&
+                    android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                ) preferencesOnMain.set(true)
+                return super.getSharedPreferences(name, mode)
+            }
+
             override fun getExternalFilesDir(type: String?): File? {
                 if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) openedOnMain.set(true)
                 return super.getExternalFilesDir(type)
@@ -171,6 +181,7 @@ class EditorScreenTest {
             }
             waitUntilTextExists(title)
             assertFalse("Project directory lookup ran on Main", openedOnMain.get())
+            assertFalse("Editor preferences loaded on Main", preferencesOnMain.get())
         } finally {
             disposeEditorAndDeleteProject(visible, title)
         }
