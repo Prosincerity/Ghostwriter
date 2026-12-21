@@ -93,6 +93,12 @@ internal fun DictionaryScreen(
     val searchSession = remember(scope) { DictionarySearchSession(scope) }
     val searchState by searchSession.state.collectAsState()
     val result = searchState.result
+    val sections = remember(result, mode) {
+        if (mode == DictionarySearchMode.DOUBLE_RHYME && result != null && result.inputHint == null) {
+            val (loose, clean) = result.matches.partition { it.doubleRhymeQuality == DoubleRhymeQuality.LOOSE }
+            listOf("Clean double rhymes" to clean, "Loose double rhymes (vowel matches)" to loose)
+        } else listOf(null to result?.matches.orEmpty())
+    }
     val page = searchState.page
     val loading = searchState.loading
     val error = searchState.error
@@ -303,12 +309,6 @@ internal fun DictionaryScreen(
                             }
                         }
                     }
-                    val sections = if (mode == DictionarySearchMode.DOUBLE_RHYME && result != null && result.inputHint == null) {
-                        listOf(
-                            "Clean double rhymes" to result.matches.filter { it.doubleRhymeQuality != DoubleRhymeQuality.LOOSE },
-                            "Loose double rhymes (vowel matches)" to result.matches.filter { it.doubleRhymeQuality == DoubleRhymeQuality.LOOSE },
-                        )
-                    } else listOf(null to result?.matches.orEmpty())
                     for ((title, rows) in sections) {
                         if (title != null) item {
                             Text("$title (${rows.size})", style = MaterialTheme.typography.titleMedium,
