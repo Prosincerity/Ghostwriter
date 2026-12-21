@@ -135,6 +135,10 @@ Pass `-e mode ASSONANCE` to compare vowel-based matches.
 For `-e mode DOUBLE_RHYME`, write constructed pairs with a space, such as
 `nase brech:straße sprech+waren frech`. The probe also reports the dictionary
 pronunciations and the actual result containing each requested component.
+It reports the clean and loose sections individually. To inspect stored
+pronunciations without running a search, pass `-e words 'word+word'` instead of
+`-e cases`. Use `-e all true` in Double rhyme mode to check both complete
+sections in one search while reporting each requested match's page.
 
 ### Optimized JNI check
 
