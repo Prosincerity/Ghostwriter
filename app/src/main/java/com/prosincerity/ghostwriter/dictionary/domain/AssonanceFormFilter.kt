@@ -4,7 +4,11 @@ import java.util.Locale
 
 /** Keeps one returned form per compatible spelling-prefix family. */
 internal object AssonanceFormFilter {
-    data class Entry(val word: String, val ipa: String, val keys: IpaSearchKeys.Keys? = null)
+    data class Entry(
+        val word: String, val ipa: String, val keys: IpaSearchKeys.Keys? = null,
+        val rhymeCost: Int = 0,
+        val ambiguousRime: Boolean = false,
+    )
 
     fun excludedWords(
         results: List<Entry>,
@@ -55,11 +59,17 @@ internal object AssonanceFormFilter {
                 family.filter { it.entry.word !in preservedWords }.forEach { excluded += it.entry.word }
                 continue
             }
-            val kept = preferredForm(family, language, exactExtensions)
+            // An inflection can complete the rhyme even when its stem does not.
+            // Retain the usual spelling preferences for equally good pronunciations.
+            val best = family.minWith(formRank)
+            val tied = family.filter { formRank.compare(it, best) == 0 }
+            val kept = if (tied.size == 1) best else preferredForm(tied, language, exactExtensions)
             family.filter { it !== kept }.forEach { excluded += it.entry.word }
         }
         return excluded
     }
+
+    private val formRank = compareBy<Pronounced> { it.entry.rhymeCost }.thenBy { it.entry.ambiguousRime }
 
     private fun preferredForm(
         family: List<Pronounced>,

@@ -7,6 +7,59 @@ import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
 class DoubleRhymeSearchTest {
+    @Test fun betterMatchingInflectionBeatsItsShorterStem() = runBlocking {
+        val rows = listOf(row("Felduns", "[ˈfɛldʊns]"), row("Bol", "[boːl]"),
+            row("Meldun", "[ˈmɛldʊn]"), row("Melduns", "[ˈmɛldʊns]"), row("Kol", "[koːl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals("Melduns + Kol", result.matches.single().word)
+        assertEquals(DoubleRhymeQuality.CLEAN, result.matches.single().doubleRhymeQuality)
+    }
+
+    @Test fun identicalRimePrefersTheSpellingWithoutAConflictingPronunciation() = runBlocking {
+        val rows = listOf(row("Felduns", "[ˈfɛldʊns]"), row("Bol", "[boːl]"),
+            row("Meldun", "[ˈmɛldʊn]"), row("Meldun", "[ˈmɛldʊns]"),
+            row("Melduns", "[ˈmɛldʊns]"), row("Kol", "[koːl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals("Melduns + Kol", result.matches.single().word)
+    }
+
+    @Test fun equalRimesPreferKeepingADistinctConsonantAtTheWordBoundary() = runBlocking {
+        val rows = listOf(row("Felduns", "[ˈfɛldʊns]"), row("Bol", "[boːl]"),
+            row("Melduns", "[ˈmɛldʊns]"), row("Ol", "[oːl]"),
+            row("Sol", "[zoːl]"), row("Wol", "[voːl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals("Melduns + Wol", result.matches.first().word)
+    }
+
+    @Test fun oneGlidingVowelCountsAsOneBeatInTheEndingSearch() = runBlocking {
+        val rows = listOf(row("Felduns", "[ˈfɛldʊns]"), row("Bol", "[boːl]"),
+            row("Moiduns", "[ˈmɔɪ̯dʊns]"), row("Kol", "[koːl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals("Moiduns + Kol", result.matches.single().word)
+        assertEquals(DoubleRhymeQuality.LOOSE, result.matches.single().doubleRhymeQuality)
+    }
+
+    @Test fun strongFinishAllowsVariationBeforeAnIntactClosedEnding() = runBlocking {
+        val rows = listOf(row("Felduns", "[ˈfɛldʊns]"), row("Bol", "[boːl]"),
+            row("Mesuns", "[ˈmɛsʊns]"), row("Kol", "[koːl]"))
+        val result = DictionarySearch(Fixture(rows)).search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals("Mesuns + Kol", result.matches.single().word)
+        assertEquals(DoubleRhymeQuality.CLEAN, result.matches.single().doubleRhymeQuality)
+    }
+
+    @Test fun differentStressedVowelNeedsAnExactClosedEndingAndAClosePartner() = runBlocking {
+        val rows = listOf(row("Felduns", "[ˈfɛldʊns]"), row("Bol", "[boːl]"),
+            row("Wolduns", "[ˈvɔldʊns]"), row("Felt", "[fɛlt]"), row("Koldun", "[ˈkɔldʊn]"),
+            row("Shift", "[kɔlˈdʊns]"), row("Longer", "[ˈkɔlədʊns]"), row("Kol", "[koːl]"))
+        fun search(words: List<DictionaryMatch>) = DictionarySearch(Fixture(words))
+        val found = search(rows).search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals(listOf("Wolduns + Kol"), found.matches.map { it.word })
+        assertEquals(DoubleRhymeQuality.LOOSE, found.matches.single().doubleRhymeQuality)
+        val weak = search(rows.dropLast(1) + row("Kof", "[koːf]"))
+            .search("Felduns Bol", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertTrue(weak.matches.isEmpty())
+    }
+
     @Test fun vocalizedRDoesNotIntroduceAnExtraSyllable() = runBlocking {
         val rows = listOf(row("Fertu", "[ˈfeːɐ̯tu]"), row("Mel", "[mɛl]"),
             row("Bertu", "[ˈbeːʁtu]"), row("Fereru", "[ˈfeːɐʁu]"), row("Zel", "[zɛl]"),
@@ -295,6 +348,7 @@ class DoubleRhymeSearchTest {
                 val bounds = Regex("LIMIT (\\d+) OFFSET (\\d+)$").find(sql)?.groupValues
                 val batch = rows.filter {
                     when {
+                        "WITH RECURSIVE" in sql -> true // Search must verify each returned phoneme sequence.
                         "WHERE word IN" in sql -> it.word in args
                         "WHERE assonance_reversed IN" in sql -> IpaSearchKeys.fromIpa(it.ipa, language)?.assonance in args
                         else -> error(sql)

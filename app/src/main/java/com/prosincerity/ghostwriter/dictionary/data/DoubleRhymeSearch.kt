@@ -90,7 +90,9 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
             }
         }
         val leftMatcher = DoubleRhymePhonetics.Matcher(emptyList(), leftProfiles, varyLength = true)
-        val rightMatcher = DoubleRhymePhonetics.Matcher(emptyList(), rightProfiles, rankOnset = true)
+        val finalSound = leftProfiles.map { IpaSearchKeys.phonemeTokens(it).lastOrNull() }.distinct().singleOrNull()
+        val rightMatcher = DoubleRhymePhonetics.Matcher(emptyList(), rightProfiles, rankOnset = true,
+            precedingConsonant = finalSound?.takeUnless { IpaSearchKeys.isVowel(it, "de") })
         val used = mutableSetOf<String>()
         val clean = mutableListOf<DictionaryMatch>()
         val loose = mutableListOf<DictionaryMatch>()
@@ -169,7 +171,9 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
             profiles(result).firstOrNull()?.let { AssonanceFormFilter.Entry(input, "", it) }
         }
         val excludedCompounds = AssonanceFormFilter.excludedWords(
-            rankedCompounds.map { AssonanceFormFilter.Entry(it.match.word, it.match.ipa, it.match.keys) } + listOfNotNull(queryForm),
+            rankedCompounds.map {
+                AssonanceFormFilter.Entry(it.match.word, it.match.ipa, it.match.keys, it.left.cost + it.right.cost)
+            } + listOfNotNull(queryForm),
             "de", setOf(input),
         )
         val cleanCompounds = rankedCompounds.filter { it.match.word !in excludedCompounds }
@@ -198,13 +202,21 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
                 if (key != anchorKey && key !in used && score.legacyDistance != null &&
                     (old == null || looseRank.compare(candidate, old) < 0)) legacy[key] = candidate
             }
-            val ordered = byRime.values.sortedWith(cleanRank).distinctBy { it.key }
+            val winners = linkedMapOf<String, ScoredWord>()
+            val ambiguous = mutableSetOf<String>()
+            for (candidate in byRime.values.sortedWith(cleanRank)) {
+                val winner = winners.putIfAbsent(candidate.key, candidate)
+                if (winner != null && candidate.score.cost > winner.score.cost) {
+                    ambiguous += candidate.key
+                }
+            }
+            val ordered = winners.values
             coroutineContext.ensureActive()
             val preserved = mutableSetOf<String>()
             val forms = ordered.mapNotNull {
                 if (it.key == anchorKey || it.key in used) preserved += it.match.word
                 if (it.match.word.all(Char::isLetter)) {
-                    AssonanceFormFilter.Entry(it.match.word, it.match.ipa, it.match.keys)
+                    AssonanceFormFilter.Entry(it.match.word, it.match.ipa, it.match.keys, it.score.cost, it.key in ambiguous)
                 } else null
             }
             val excluded = AssonanceFormFilter.excludedWords(forms, "de", preserved)
@@ -260,6 +272,15 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
             coroutineContext.ensureActive()
             reserve(compound.match, DoubleRhymeQuality.LOOSE)
         }
+        // Give exact closed endings a close partner before the broad vowel-only
+        // pass consumes those words. A changed stressed vowel stays in Loose.
+        if (leftMatcher.closedEndings.isNotEmpty()) {
+            val partners = rightAlternatives.filter { it.score.close && it.key !in used }
+            if (partners.isNotEmpty()) {
+                val endings = endingAlternatives(leftMatcher, used + anchors[0])
+                pairWords(endings, partners, DoubleRhymeQuality.LOOSE)
+            }
+        }
         pairWords(left.loose, right.loose, DoubleRhymeQuality.LOOSE)
         // A pair may retain one input component when the other component could not
         // be paired with a different spelling. Do not displace two changed words.
@@ -279,6 +300,32 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
         .thenByDescending { it.support }.thenBy { it.match.word }.thenBy { it.match.ipa }
     private val looseRank = compareBy<ScoredWord> { requireNotNull(it.score.legacyDistance) }.thenBy { it.match.source.ordinal }
         .thenBy { it.match.word }.thenBy { it.match.ipa }
+
+    private suspend fun endingAlternatives(
+        matcher: DoubleRhymePhonetics.Matcher,
+        excluded: Set<String>,
+    ): List<ScoredWord> {
+        val words = mutableMapOf<String, ScoredWord>()
+        for (ending in matcher.closedEndings) {
+            val query = DictionaryTokenQuery(ending, rhyme = true)
+            for (source in DictionarySource.entries) {
+                data.withSource("de", source) { database ->
+                    database.read(query.sql, query.arguments) { word, ipa, keys ->
+                        val key = GermanDecompounder.key(word)
+                        if (key in excluded) return@read
+                        val normalized = DoubleRhymePhonetics.normalized(keys)
+                        val rime = IpaSearchKeys.rimeTokens(normalized, "de") ?: return@read
+                        val score = matcher.endingScore(normalized, rime) ?: return@read
+                        val match = DictionaryMatch(word, ipa, source.pronunciationSource, keys = normalized)
+                        val candidate = ScoredWord(match, score, key, rime)
+                        val previous = words[key]
+                        if (previous == null || cleanRank.compare(candidate, previous) < 0) words[key] = candidate
+                    }
+                }
+            }
+        }
+        return words.values.sortedWith(cleanRank)
+    }
 
     private fun List<DictionaryMatch>.bestScore(matcher: DoubleRhymePhonetics.Matcher): DoubleRhymePhonetics.Score? {
         val scores = mapNotNull { match -> match.keys?.let(DoubleRhymePhonetics::normalized)?.let(matcher::score) }

@@ -190,16 +190,22 @@ or a compound it can split.
 
 Results have two sections. Clean double rhymes require both complete vowel
 patterns and close rimes on both anchors. A strong final rime allows more
-variation on a first anchor with just one vowel or a final schwa, up to the
-cost of one substitution and one insertion. The first anchor may vary vowel
-length. Consonant voicing, related consonants, and additions or omissions
-incur different costs. The onset of the second
-anchor and agreement among stored pronunciation variants help rank equally
-close alternatives. Loose double rhymes retain
-the original complete-vowel matcher, including arbitrary consonant differences.
-Each anchor still meets the shared phoneme and vowel minimums. Syllabic
-consonants, diphthong marks, and German `ɑ`/`a` are normalized. A vocalized
-R after a vowel stays in that syllable and can match consonantal /ʁ/.
+variation on a first anchor with just one vowel, a final schwa or a matching
+final vowel followed by at least two matching consonant sounds. The allowance
+is bounded by the cost of one substitution and one insertion. The first anchor
+may vary vowel length. Consonant voicing, related consonants, and additions or
+omissions incur different costs. Equally good rimes favor a distinct consonant
+at the word boundary when the query has one.
+
+Loose double rhymes include an indexed search for the same final vowel and
+consonant cluster on the left. A different stressed vowel can qualify here
+when the syllable count, stress position and subsequent vowels agree and
+the second anchor is close. Reduced vowels cannot trigger this search.
+The original complete-vowel matcher pairs the remaining words, allowing
+arbitrary consonant differences. Each anchor still meets the shared phoneme
+and vowel minimums. Syllabic consonants, diphthong marks, and German `ɑ`/`a`
+are normalized. A vocalized R after a vowel stays in that syllable and can
+match consonantal /ʁ/.
 
 Compound input favors anchor pronunciations consistent with the whole word.
 For attested two-vowel compounds whose standalone parts differ in pronunciation,
@@ -214,8 +220,10 @@ Component spellings occur at most once, ignoring case, across sources and pages.
 Compounds with both component bases identical to the input are rejected.
 Clean results prefer compounds with strong final rimes, then constructed pairs
 with exact final rimes, then other close matches. Compatible inflected forms
-are grouped using the assonance form filter. Exact final rimes prioritize
-varied first rimes. Loose pairs use the original distance and source ordering.
+are grouped using the assonance form filter. A better rhyme takes priority
+over the shorter stem. Ties favor a spelling without competing, weaker
+pronunciations. Exact final rimes prioritize varied first rimes. After the
+ending matches, loose pairs use the original distance and source ordering.
 If a word remains unpaired, a clean pair can retain one input component.
 Pairs need not form natural phrases.
 

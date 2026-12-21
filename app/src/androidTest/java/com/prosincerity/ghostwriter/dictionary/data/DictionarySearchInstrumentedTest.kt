@@ -111,6 +111,26 @@ class DictionarySearchInstrumentedTest {
     }
 
     @Test
+    fun doubleRhymesRankCompleteFormsThenIndexedClosedEndingsAcrossSources() = withDictionaryTestContext { context ->
+        val installer = DictionaryInstaller(context)
+        val dir = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }
+        database(File(dir, "wiktionary.db"), listOf(
+            germanRow("felduns", "[ˈfɛldʊns]"), germanRow("bol", "[boːl]"),
+            germanRow("meldun", "[ˈmɛldʊn]"), germanRow("wolduns", "[ˈvɔldʊns]"),
+            germanRow("kol", "[koːl]"), germanRow("sol", "[zoːl]"),
+        ))
+        database(File(dir, "espeak.db"), listOf(
+            germanRow("melduns", "mˈɛldʊns"), germanRow("wolduns", "vˈɔldʊns"),
+            germanRow("wrong", "vˈɔldʊnz"), germanRow("shift", "vɔldˈʊns"),
+        ))
+        val search = DictionarySearch(installer, DictionaryPronunciations(installer) { _, _ -> null })
+        val result = runBlocking { search.search("felduns bol", "de", DictionarySearchMode.DOUBLE_RHYME) }
+        assertEquals(listOf("melduns", "wolduns"), result.matches.map { it.components.first() })
+        assertEquals(listOf(DoubleRhymeQuality.CLEAN, DoubleRhymeQuality.LOOSE), result.matches.map { it.doubleRhymeQuality })
+        assertEquals(4, result.matches.flatMap { it.components }.distinct().size)
+    }
+
+    @Test
     fun doubleRhymesRejectWeakAnchorsFromBothSources() = withDictionaryTestContext { context ->
         val installer = DictionaryInstaller(context)
         val version = File(context.filesDir, "dictionaries/de/${installer.release.tag}").apply { mkdirs() }

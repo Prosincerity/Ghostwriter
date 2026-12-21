@@ -61,21 +61,22 @@ internal object DoubleRhymePhonetics {
     fun distance(input: List<String>, candidate: String): Int? = Matcher(input).distance(candidate)
 
     /** Compile query pronunciations once and analyse each distinct candidate IPA once per anchor. */
-    data class Score(val cost: Int, val legacyDistance: Int?, val onsetCost: Int, val reducedOrSingle: Boolean) {
+    data class Score(val cost: Int, val legacyDistance: Int?, val onsetCost: Int, val allowsVariation: Boolean) {
         val strong get() = cost <= 1
         val close get() = cost <= 3
     }
 
     fun clean(left: Score, right: Score): Boolean =
         // A strong finish allows a substitution (4) plus an insertion (3)
-        // for monosyllables and reduced endings. Full syllables need a close match.
-        (left.close && right.close) || (right.strong && left.reducedOrSingle && left.cost <= 7)
+        // when the first word has sufficient matching sounds at the end.
+        (left.close && right.close) || (right.strong && left.allowsVariation && left.cost <= 7)
 
     class Matcher(
         input: List<String>,
         stored: List<IpaSearchKeys.Keys> = emptyList(),
         private val varyLength: Boolean = false,
         private val rankOnset: Boolean = false,
+        private val precedingConsonant: String? = null,
         private val parse: (String) -> IpaSearchKeys.Keys? = ::keys,
     ) {
         private data class Profile(
@@ -86,12 +87,42 @@ internal object DoubleRhymePhonetics {
             val shortVowels: String,
             val onset: List<String>,
             val vocalizedVowels: String?,
+            val ending: List<String>?,
+            val vowelCount: Int,
         )
         private val profiles = mutableMapOf<String, Profile?>()
         private val queries = (input.distinct().mapNotNull(::profile) + stored.map(::profile)).distinct()
         private val vowelKeys = queries.mapTo(mutableSetOf()) { it.vowels }
 
         private val eligible = queries.filter { it.rime != null && it.minimum.accepts(it.rime, "de") }
+
+        // Only a full vowel followed by at least two more sounds is distinctive
+        // enough to use without the preceding vowel. Never relax a schwa ending.
+        private fun closedEnding(rime: List<String>): List<String>? {
+            val last = rime.indexOfLast { IpaSearchKeys.isVowel(it, "de") }
+            if (last <= 0 || rime.size - last < 3 || rime[last] == "ə" || rime[last] == "ɐ") return null
+            return rime.drop(last)
+        }
+
+        val closedEndings = eligible.mapNotNull { it.ending }.distinct()
+
+        /** A different initial vowel only qualifies for loose pairs with aligned stress. */
+        fun endingScore(candidate: IpaSearchKeys.Keys, rime: List<String>): Score? {
+            val ending = closedEnding(rime) ?: return null
+            // The vowel index can split a glide across fields. Count the actual
+            // phonemes to keep the syllable count and stress position aligned.
+            val count = candidate.tokens.count { IpaSearchKeys.isVowel(it, "de") }
+            val tail = rime.filter { IpaSearchKeys.isVowel(it, "de") }.drop(1)
+            var best: Int? = null
+            for (query in eligible) {
+                if (query.ending != ending || query.vowelCount != count) continue
+                val base = requireNotNull(query.rime)
+                if (base.filter { IpaSearchKeys.isVowel(it, "de") }.drop(1) != tail) continue
+                val cost = rimeCost(base, rime)
+                if (best == null || cost < best) best = cost
+            }
+            return best?.let { Score(it, null, 0, false) }
+        }
 
         private fun profile(ipa: String): Profile? {
             if (!profiles.containsKey(ipa)) {
@@ -112,7 +143,7 @@ internal object DoubleRhymePhonetics {
                 if (token == "ʁ" && i > 0 && IpaSearchKeys.isVowel(keys.tokens[i - 1], "de")) "ɐ̯" else token
             }) else null
             return Profile(keys.assonance, rime, rime?.map(::devoice), minimum, withoutLength(keys.assonance),
-                onset, vocalized)
+                onset, vocalized, rime?.let(::closedEnding), keys.tokens.count { IpaSearchKeys.isVowel(it, "de") })
         }
 
         private val flexibleVowels = if (varyLength) vowelKeys.mapTo(mutableSetOf(), ::withoutLength) else emptySet()
@@ -146,10 +177,21 @@ internal object DoubleRhymePhonetics {
             return scores[key]
         }
 
+        // For equally good rimes, preserve a distinct consonant across the
+        // word boundary. Dropping it should cost more than substituting it.
+        private fun onsetCost(expected: List<String>, actual: List<String>): Int {
+            val cost = rimeCost(expected, actual)
+            if (precedingConsonant == null || expected.isEmpty()) return cost
+            if (actual.isEmpty()) return cost + 2
+            val previous = devoice(precedingConsonant)
+            return if (devoice(actual.first()) == previous && devoice(expected.first()) != previous) cost + 1 else cost
+        }
+
         private fun score(vowels: String, rime: List<String>, onset: List<String>): Score? {
             var best: Int? = null
             var bestOnset = 0
             var legacy: Int? = null
+            var sharedEnding = false
             for (query in eligible) {
                 val queryRime = query.rime ?: continue
                 if (!query.minimum.accepts(rime, "de")) continue
@@ -164,13 +206,14 @@ internal object DoubleRhymePhonetics {
                     legacy = minOf(legacy ?: distance, distance)
                 }
                 val cost = rimeCost(queryRime, rime)
-                val onsetCost = if (rankOnset) rimeCost(query.onset, onset) else 0
+                val onsetCost = if (rankOnset) onsetCost(query.onset, onset) else 0
                 if (best == null || cost < best || (cost == best && onsetCost < bestOnset)) {
                     best = cost
                     bestOnset = onsetCost
+                    sharedEnding = query.ending != null && query.ending == closedEnding(rime)
                 }
             }
-            return best?.let { Score(it, legacy, bestOnset, ' ' !in vowels || vowels.startsWith("ə ")) }
+            return best?.let { Score(it, legacy, bestOnset, sharedEnding || ' ' !in vowels || vowels.startsWith("ə ")) }
         }
     }
 
