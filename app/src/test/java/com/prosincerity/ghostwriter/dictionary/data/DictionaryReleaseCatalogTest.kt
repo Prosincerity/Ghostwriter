@@ -132,6 +132,27 @@ class DictionaryReleaseCatalogTest {
         assertEquals("v1", catalog.release.tag)
     }
 
+    @Test fun impossibleCachedDateCannotBlockDictionaryUpdates() {
+        val cache = temporary.newFile()
+        cache.writeText(release("invalid").toJson().put("publishedAt", "2099-02-29T12:00:00Z").toString())
+        val catalog = DictionaryReleaseCatalog(cache, release("bundled"), DictionaryArchiveSource { error("Offline") })
+
+        assertEquals("bundled", catalog.release.tag)
+    }
+
+    @Test fun publicationTimeMustBeValidEvenWhenItsFormatMatches() {
+        for (invalid in listOf(
+            "2028-04-31T12:00:00Z", "2028-02-29T24:00:00Z", "2028-02-29T12:60:00Z",
+            "10000-01-01T00:00:00Z", "2028-02-29T12:00:00Zextra",
+        )) {
+            assertThrows(IllegalArgumentException::class.java) {
+                DictionaryReleaseCatalog.fromGithub(metadata("v2").put("published_at", invalid), checksums("v2"))
+            }
+        }
+        val leapDay = "2028-02-29T23:59:59Z"
+        assertEquals(leapDay, DictionaryRelease.publishedAt(leapDay))
+    }
+
     @Test fun cacheOlderThanTheBundledReleaseIsIgnored() {
         val cache = temporary.newFile()
         cache.writeText(release("old").toJson().put("publishedAt", "2026-09-20T00:00:00Z").toString())

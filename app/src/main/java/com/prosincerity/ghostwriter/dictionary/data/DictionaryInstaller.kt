@@ -14,6 +14,10 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.coroutines.coroutineContext
 
 internal data class DictionaryAsset(val file: String, val sizeBytes: Long, val url: String, val sha256: String)
@@ -56,9 +60,15 @@ internal class DictionaryRelease private constructor(
             return DictionaryRelease(tag, publishedAt(json.getString("publishedAt")), languages)
         }
 
+        private val publicationTimestamp = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+
         // GitHub dates have fixed width, UTC and whole seconds, so lexical order is chronological.
         fun publishedAt(value: String): String {
-            require(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z").matches(value)) {
+            val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.ROOT).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+                isLenient = false
+            }
+            require(publicationTimestamp.matches(value) && format.parse(value, ParsePosition(0)) != null) {
                 "Invalid dictionary release publication date"
             }
             return value
