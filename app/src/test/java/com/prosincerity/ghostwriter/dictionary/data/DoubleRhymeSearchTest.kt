@@ -46,35 +46,70 @@ class DoubleRhymeSearchTest {
         assertEquals(listOf("Hat + Bunt"), result.matches.map { it.word })
     }
 
-    @Test fun monosyllableAnchorsRequireMatchingCodasInCompoundsAndPairs() = runBlocking {
+    @Test fun cleanFreePairReservesComponentsBeforeLooseCompounds() = runBlocking {
         val rows = listOf(
-            row("Nase", "/ˈnaːzə/"), row("brech", "/bʁɛç/"),
-            row("Straße", "/ˈʃtʁaːsə/"), row("Sprache", "/ˈʃpʁaːxə/"),
-            row("sprech", "/ʃpʁɛç/"), row("frech", "/fʁɛç/"),
-            row("Dame", "/ˈdaːmə/"), row("Brett", "/bʁɛt/"),
-            row("Damebrett", "/ˈdaːməˌbʁɛt/"), row("Welt", "/vɛlt/"),
+            row("Plume", "/ˈpluːmə/"), row("Trem", "/tʁɛm/"),
+            row("Flute", "/ˈfluːtə/"), row("Klem", "/klɛm/"),
+            row("Zube", "/ˈzuːbə/"), row("Greck", "/ɡʁɛk/"),
+            row("Flutegreck", "/ˈfluːtəˌɡʁɛk/"), row("Zubegreck", "/ˈzuːbəˌɡʁɛk/"),
         )
-        val result = DictionarySearch(Fixture(rows)).search("Nase brech", "de", DictionarySearchMode.DOUBLE_RHYME)
+        val result = DictionarySearch(Fixture(rows)).search("Plume Trem", "de", DictionarySearchMode.DOUBLE_RHYME)
 
-        assertTrue(result.matches.all { " + " in it.word })
-        assertEquals("Straße", result.matches.first().components.first())
-        assertEquals(setOf("sprech", "frech"), result.matches.map { it.components.last() }.toSet())
+        assertEquals(listOf("Flute + Klem", "Zubegreck"), result.matches.map { it.word })
+        assertEquals(listOf(DoubleRhymeQuality.CLEAN, DoubleRhymeQuality.LOOSE), result.matches.map { it.doubleRhymeQuality })
         assertFalse(result.hasNext)
     }
 
-    @Test fun distinctPronunciationsGetPairSlotsBeforeHomophones() = runBlocking {
+    @Test fun firstAnchorMayVaryVowelLengthWithACompleteFinalRime() = runBlocking {
         val rows = listOf(
-            row("Nase", "/ˈnaːzə/"), row("brech", "/bʁɛç/"),
-            row("Aase", "/ˈaːzə/"), row("Ase", "/ˈaːzə/"),
-            row("Straße", "/ˈʃtʁaːsə/"), row("Sprache", "/ˈʃpʁaːxə/"),
-            row("frech", "/fʁɛç/"), row("sprech", "/ʃpʁɛç/"),
+            row("Plume", "/ˈpluːmə/"), row("Trem", "/tʁɛm/"),
+            row("Flusse", "/ˈflusə/"), row("Klem", "/klɛm/"),
+            row("Klim", "/klɪm/"),
         )
-        val result = DictionarySearch(Fixture(rows)).search("Nase brech", "de", DictionarySearchMode.DOUBLE_RHYME)
-
-        assertEquals(listOf("Aase + frech", "Straße + sprech"), result.matches.map { it.word })
+        val result = DictionarySearch(Fixture(rows)).search("Plume Trem", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals(listOf("Flusse + Klem"), result.matches.map { it.word })
+        assertEquals(DoubleRhymeQuality.CLEAN, result.matches.single().doubleRhymeQuality)
     }
 
-    @Test fun aFullCompoundPageWithLookaheadDoesNotScanStandaloneAlternatives() = runBlocking {
+    @Test fun compoundQueryUsesVowelsOfItsActualPronunciation() = runBlocking {
+        val rows = listOf(
+            row("Plumetrem", "/ˈpluːməˌtʁɛm/"), row("Plume", "/ˈpluːmə/"),
+            row("Trem", "/tʁɛm/"), row("Trem", "/tʁɪm/"),
+            row("Flute", "/ˈfluːtə/"), row("Klem", "/klɛm/"), row("Klim", "/klɪm/"),
+        )
+        val result = DictionarySearch(Fixture(rows)).search("Plumetrem", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertEquals(listOf("Flute + Klem"), result.matches.map { it.word })
+    }
+
+    @Test fun cleanCompoundsUseActualVowelsAndCanRetainAnInputComponent() = runBlocking {
+        val rows = listOf(
+            row("Plom", "/plɔm/"), row("Trak", "/tʁak/"),
+            row("Fre", "/fʁɛ/"), row("Drak", "/dʁak/"), row("Fredrak", "/fʁɔˈdʁak/"),
+            row("Bre", "/bʁɔ/"), row("Vrak", "/vʁak/"), row("Brevrak", "/bʁɔˈvʁaːk/"),
+            row("Splom", "/splɔm/"),
+        )
+        val result = DictionarySearch(Fixture(rows)).search("Plom Trak", "de", DictionarySearchMode.DOUBLE_RHYME)
+        assertTrue(result.matches.any { it.word == "Fredrak" && it.doubleRhymeQuality == DoubleRhymeQuality.CLEAN })
+        assertFalse(result.matches.any { it.word == "Brevrak" || it.word == "Plom + Trak" })
+        assertTrue(result.matches.any { it.components.contains("Trak") && it.doubleRhymeQuality == DoubleRhymeQuality.CLEAN })
+    }
+
+    @Test fun bothGroupsPageIndependentlyWithoutReusingComponents() = runBlocking {
+        val rows = listOf(row("Plom", "/plɔm/"), row("Trak", "/tʁak/")) +
+            (0..124).flatMap {
+                listOf(row("left$it", "/blɔm/"), row("right$it", "/kak/"),
+                    row("looseleft$it", "/blɔs/"), row("looseright$it", "/taʃ/"))
+            }
+        val search = DictionarySearch(Fixture(rows))
+        val pages = (0..2).map { search.search("Plom Trak", "de", DictionarySearchMode.DOUBLE_RHYME, it) }
+        assertEquals(listOf(60, 60, 5), pages.map { page -> page.matches.count { it.doubleRhymeQuality == DoubleRhymeQuality.CLEAN } })
+        assertEquals(listOf(60, 60, 5), pages.map { page -> page.matches.count { it.doubleRhymeQuality == DoubleRhymeQuality.LOOSE } })
+        assertEquals(listOf(true, true, false), pages.map { it.hasNext })
+        val components = pages.flatMap { it.matches }.flatMap { it.components }
+        assertEquals(components.size, components.distinct().size)
+    }
+
+    @Test fun aFullCleanCompoundPageStillChecksForLooseAlternatives() = runBlocking {
         val compounds = (0..69).flatMap { index ->
             val suffix = "${('a'.code + index / 26).toChar()}${('a'.code + index % 26).toChar()}"
             val left = "links$suffix"
@@ -97,7 +132,7 @@ class DoubleRhymeSearchTest {
         assertEquals(compounds.filter { it.word.contains("rechts") && it.word.startsWith("links") }
             .sortedBy { it.word }.take(60).map { it.word }, result.matches.map { it.word })
         assertTrue(result.hasNext)
-        assertEquals("Only the compound bucket is needed across the two sources", 2, candidateReads)
+        assertEquals("Both sections need the compound and standalone buckets", 6, candidateReads)
     }
     @Test fun pairingSkipsTheSameSpellingAndReservesWordsAcrossBothPositions() = runBlocking {
         // Artificial homograph rows isolate pairing order without asserting linguistic facts.
@@ -105,7 +140,8 @@ class DoubleRhymeSearchTest {
             row("shared", "/ˈʃʁankɐ/"), row("shared", "/ˈʁoːtə/"),
             row("zleft", "/ˈʃʁankɐ/"), row("zright", "/ˈʁoːtə/"))
         val result = DictionarySearch(Fixture(rows)).search("Anker Bote", "de", DictionarySearchMode.DOUBLE_RHYME)
-        assertEquals(listOf("shared + zright"), result.matches.map { it.word })
+        assertEquals(listOf("shared + zright", "zleft + Bote"), result.matches.map { it.word })
+        assertEquals(4, result.matches.flatMap { it.components }.map(String::lowercase).toSet().size)
         assertFalse(result.hasNext)
     }
     @Test fun scansEachCandidateBucketOnceInsteadOfRepeatingSortedOffsets() = runBlocking {
@@ -132,7 +168,7 @@ class DoubleRhymeSearchTest {
         val repeated = DictionarySearch(data).search("Anker Anker", "de", DictionarySearchMode.DOUBLE_RHYME)
         assertEquals(60, repeated.matches.size)
         assertEquals(120, repeated.matches.flatMap { it.components }.distinct().size)
-        assertEquals("Identical anchors share one standalone scan per source", 4, candidateReads)
+        assertEquals("Identical anchors still need different length and onset matching rules", 6, candidateReads)
     }
     private fun row(word: String, ipa: String) = DictionaryMatch(word, ipa, PronunciationSource.WIKTIONARY)
     private val street = listOf(

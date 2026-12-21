@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
 
 internal enum class DictionarySearchMode { RHYME, WORD_PREFIX, WORD_SUFFIX, ASSONANCE, DOUBLE_RHYME }
+internal enum class DoubleRhymeQuality { CLEAN, LOOSE }
 
 internal data class DictionaryMatch(
     val word: String,
@@ -17,6 +18,7 @@ internal data class DictionaryMatch(
     val source: PronunciationSource,
     val components: List<String> = emptyList(),
     val keys: IpaSearchKeys.Keys? = null,
+    val doubleRhymeQuality: DoubleRhymeQuality? = null,
 )
 
 internal data class DictionarySearchResult(

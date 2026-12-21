@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearch
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchMode
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchResult
+import com.prosincerity.ghostwriter.dictionary.data.DoubleRhymeQuality
 import com.prosincerity.ghostwriter.dictionary.data.PronunciationSource
 import com.prosincerity.ghostwriter.dictionary.domain.DictionarySearchSession
 import com.prosincerity.ghostwriter.core.ui.theme.GhostButtonShape
@@ -239,7 +240,7 @@ internal fun DictionaryScreen(
                                 }
                                 Button(shape = GhostButtonShape, onClick = { submit() }, enabled = word.isNotBlank() && !loading) { Text("Search") }
                                 if (mode == DictionarySearchMode.DOUBLE_RHYME) {
-                                    Text("Enter a compound or two words. Includes loose rhymes; dictionary compounds appear first. Each component appears once.",
+                                    Text("Enter a compound or two words. Clean double rhymes appear above loose vowel matches. Each component appears once.",
                                         style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -285,7 +286,7 @@ internal fun DictionaryScreen(
                         found.inputHint?.let { hint ->
                             item { Text(hint, style = MaterialTheme.typography.bodyMedium) }
                         }
-                        if (found.inputHint == null) item {
+                        if (found.inputHint == null && mode != DictionarySearchMode.DOUBLE_RHYME) item {
                             Text(
                                 "Matches (${found.matches.size})",
                                 style = MaterialTheme.typography.titleMedium,
@@ -302,25 +303,39 @@ internal fun DictionaryScreen(
                             }
                         }
                     }
-                    items(result?.matches.orEmpty()) { match ->
-                        Surface(
-                            shape = MaterialTheme.shapes.large,
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                        ) {
-                            Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                                Text(match.word, style = MaterialTheme.typography.titleMedium)
-                                if (match.components.isNotEmpty() && !match.word.contains(" + ")) {
-                                    Text(match.components.joinToString(" + "), style = MaterialTheme.typography.bodyMedium)
+                    val sections = if (mode == DictionarySearchMode.DOUBLE_RHYME && result != null && result.inputHint == null) {
+                        listOf(
+                            "Clean double rhymes" to result.matches.filter { it.doubleRhymeQuality != DoubleRhymeQuality.LOOSE },
+                            "Loose double rhymes (vowel matches)" to result.matches.filter { it.doubleRhymeQuality == DoubleRhymeQuality.LOOSE },
+                        )
+                    } else listOf(null to result?.matches.orEmpty())
+                    for ((title, rows) in sections) {
+                        if (title != null) item {
+                            Text("$title (${rows.size})", style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(top = 12.dp))
+                            if (rows.isEmpty()) Text("No matches on this page", style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        items(rows) { match ->
+                            Surface(
+                                shape = MaterialTheme.shapes.large,
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                                    Text(match.word, style = MaterialTheme.typography.titleMedium)
+                                    if (match.components.isNotEmpty() && !match.word.contains(" + ")) {
+                                        Text(match.components.joinToString(" + "), style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    Text(
+                                        match.ipa, style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                    Text(
+                                        sourceLabel(match.source), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                Text(
-                                    match.ipa, style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                                Text(
-                                    sourceLabel(match.source), style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }

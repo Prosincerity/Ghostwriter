@@ -31,6 +31,7 @@ import androidx.test.espresso.Espresso
 import com.prosincerity.ghostwriter.dictionary.data.DictionaryMatch
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchMode
 import com.prosincerity.ghostwriter.dictionary.data.DictionarySearchResult
+import com.prosincerity.ghostwriter.dictionary.data.DoubleRhymeQuality
 import com.prosincerity.ghostwriter.dictionary.data.PronunciationResult
 import com.prosincerity.ghostwriter.dictionary.data.PronunciationSource
 import com.prosincerity.ghostwriter.dictionary.data.withDictionaryTestContext
@@ -103,6 +104,31 @@ class DictionaryScreenTest {
         composeRule.onNodeWithText("English").performClick()
         composeRule.onNodeWithText("Mode: Rhyme").assertExists()
         composeRule.onNodeWithText("Seitenstraße").assertDoesNotExist()
+    }
+
+    @Test
+    fun doubleRhymeDisplaysCleanAndLooseSections() {
+        composeRule.setContent {
+            GhostwriterTheme {
+                DictionaryScreen(onBack = {}, onOpenDownloads = {}, installedLanguages = listOf("de"),
+                    search = { _, _, _, _ ->
+                        DictionarySearchResult(null, listOf(
+                            DictionaryMatch("Flute + Klem", "/ˈfluːtə/ + /klɛm/", PronunciationSource.WIKTIONARY,
+                                listOf("Flute", "Klem"), doubleRhymeQuality = DoubleRhymeQuality.CLEAN),
+                            DictionaryMatch("Zube + Greck", "/ˈzuːbə/ + /ɡʁɛk/", PronunciationSource.WIKTIONARY,
+                                listOf("Zube", "Greck"), doubleRhymeQuality = DoubleRhymeQuality.LOOSE),
+                        ))
+                    })
+            }
+        }
+        composeRule.onNodeWithText("Mode: Rhyme").performClick()
+        composeRule.onNodeWithText("Double rhyme").performClick()
+        composeRule.onNodeWithText("Compound or two words").performTextInput("Plume Trem")
+        composeRule.onNodeWithText("Search").performClick()
+        composeRule.onNodeWithText("Clean double rhymes (1)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Flute + Klem").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Loose double rhymes (vowel matches) (1)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Zube + Greck").performScrollTo().assertIsDisplayed()
     }
 
     @Test

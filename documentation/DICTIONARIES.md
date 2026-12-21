@@ -179,27 +179,34 @@ and final head as anchors. Both components need stored IPA. For a word the
 dictionary cannot split, the app shows its available IPA and asks for two words
 or a compound it can split.
 
-Both anchors must match complete vowel sequences. Attested compounds precede
-constructed pairs. Each anchor's input and candidate rime must also meet the
-shared phoneme and vowel minimums, including for loose matches. Two short
-monosyllable anchors can still form a double rhyme. Single-vowel anchors
-require the complete rime to match exactly or differ only in consonant voicing.
-Anchors with multiple vowels also admit looser consonant matches. Exact rimes
-score zero, voicing variants one, and other consonant differences two.
-Compounds are ranked by the total distance of their two components.
-Syllabic consonants, diphthong marks, and German `ɑ`/`a` are normalized.
+Results have two sections. Clean double rhymes require both complete vowel
+patterns and either a strong final rime or close rimes on both anchors.
+The first anchor may vary vowel length. Consonant voicing, related consonants,
+and additions or omissions incur different costs. The onset of the second
+anchor and agreement among stored pronunciation variants help rank equally
+close alternatives. Loose double rhymes retain
+the original complete-vowel matcher, including arbitrary consonant differences.
+Each anchor still meets the shared phoneme and vowel minimums. Syllabic
+consonants, diphthong marks, and German `ɑ`/`a` are normalized.
+
+Compound input favors anchor pronunciations consistent with the whole word.
+For attested two-vowel compounds whose standalone parts differ in pronunciation,
+clean matching can use the actual compound pronunciation.
 
 Attested compounds show their parts underneath; free pairs use `+`.
 Component spellings occur at most once, ignoring case, across sources and pages.
-Compounds with both component bases identical to the input are rejected;
-constructed pairs change both written anchors. Free-pair alternatives are
-ranked independently by distance, with distinct pronunciations ahead of
-additional homophones, so limited alternatives on one side can cover more
-sounds on the other. Pairs need not form natural phrases.
+Compounds with both component bases identical to the input are rejected.
+Clean results prefer compounds with strong final rimes, then constructed pairs
+with exact final rimes, then other close matches. Compatible inflected forms
+are grouped using the assonance form filter. Exact final rimes prioritize
+varied first rimes. Loose pairs use the original distance and source ordering.
+If a word remains unpaired, a clean pair can retain one input component.
+Pairs need not form natural phrases.
 
 `DoubleRhymeSearch.kt` rebuilds a deterministic selection before slicing pages.
-It scans indexed vowel buckets, caches sound profiles, and pairs remaining words
-without a Cartesian product. Broad searches can still require substantial work.
+It scans indexed vowel buckets and pairs remaining words without a Cartesian
+product. Each section shows up to 60 results per page. Broad searches can still
+require substantial work.
 
 ## Cancellation and distribution
 
