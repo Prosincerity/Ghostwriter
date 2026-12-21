@@ -1,5 +1,6 @@
 package com.prosincerity.ghostwriter.dictionary.data
 
+import android.os.Debug
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,6 +32,21 @@ class TargetedWordsDictionaryProbeTest {
         }
         val cases = requireNotNull(arguments.getString("cases")) { "Supply -e cases 'query:expected:excluded'" }
         val search = DictionarySearch(installer, pronunciations)
+        if (arguments.getString("benchmark") == "true") {
+            fun allocatedBytes() = Debug.getRuntimeStat("art.gc.bytes-allocated")?.toLongOrNull()
+            for (case in cases.split(',')) {
+                val (searchMode, query, pageNumber) = case.split(':')
+                val allocated = allocatedBytes()
+                val start = System.nanoTime()
+                val result = search.search(query, language, DictionarySearchMode.valueOf(searchMode), pageNumber.toInt())
+                val millis = (System.nanoTime() - start) / 1_000_000
+                val after = allocatedBytes()
+                val memory = if (allocated != null && after != null) "${(after - allocated) / 1024}KiB" else "unavailable"
+                val signature = result.toString().hashCode()
+                Log.i("DictionaryBench", "$case ${millis}ms $memory ${result.matches.size} $signature")
+            }
+            return@runBlocking
+        }
         val scanAll = mode == DictionarySearchMode.DOUBLE_RHYME && arguments.getString("all") == "true"
 
         fun spelling(value: String): String = DictionaryHeadword.lookupSpelling(

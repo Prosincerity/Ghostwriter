@@ -140,6 +140,14 @@ pronunciations without running a search, pass `-e words 'word+word'` instead of
 `-e cases`. Use `-e all true` in Double rhyme mode to check both complete
 sections in one search while reporting each requested match's page.
 
+For a performance comparison, use the same device, installed data and build
+type for both runs. Pass `-e benchmark true -e cases 'RHYME:klang:0,DOUBLE_RHYME:mondlicht:0,DOUBLE_RHYME:mondlicht:1'`.
+Each case supplies a mode, query and zero-based page. The probe runs them in
+order on one search instance. Read the `DictionaryBench` log tag for elapsed
+milliseconds, approximate process-wide managed allocations, match count and a
+result hash. Compare hashes to spot changes in ordering or content. Timings
+exclude hashing and logging. Use the regular probe to assert specific matches.
+
 ### Optimized JNI check
 
 On the selected device, exercise the JNI entry points after R8 optimization:
