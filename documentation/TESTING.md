@@ -132,6 +132,9 @@ Separate cases with commas and words within a case with `+`. Each case takes
 the first page. Expected matches are checked until found or the results end.
 Excluded matches are checked across all pages. The default mode is `RHYME`.
 Pass `-e mode ASSONANCE` to compare vowel-based matches.
+For `-e mode DOUBLE_RHYME`, write constructed pairs with a space, such as
+`nase brech:straße sprech+waren frech`. The probe also reports the dictionary
+pronunciations and the actual result containing each requested component.
 
 ### Optimized JNI check
 
