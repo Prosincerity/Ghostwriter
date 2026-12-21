@@ -322,7 +322,7 @@ class MainActivityTest {
         composeRule.onNodeWithText("Settings").assertExists()
 
         composeRule.onNodeWithText("Download Dictionaries").performScrollTo().performClick()
-        composeRule.onNodeWithText("Data sources, attribution, and licensing are listed in Settings → About Ghostwriter.").assertExists()
+        waitUntilTextExists("Data sources, attribution, and licensing are listed in Settings → About Ghostwriter.")
         composeRule.onNode(
             hasContentDescription("Download Wiktionary Kaikki for English") or
                 hasContentDescription("Wiktionary Kaikki installed for English"),
