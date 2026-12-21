@@ -182,15 +182,20 @@ or a compound it can split.
 Both anchors must match complete vowel sequences. Attested compounds precede
 constructed pairs. Each anchor's input and candidate rime must also meet the
 shared phoneme and vowel minimums, including for loose matches. Two short
-monosyllable anchors can still form a double rhyme. Within each group, lower
-total distance ranks first: exact rimes score zero, voicing variants one, and
-other consonant differences two.
+monosyllable anchors can still form a double rhyme. Single-vowel anchors
+require the complete rime to match exactly or differ only in consonant voicing.
+Anchors with multiple vowels also admit looser consonant matches. Exact rimes
+score zero, voicing variants one, and other consonant differences two.
+Compounds are ranked by the total distance of their two components.
 Syllabic consonants, diphthong marks, and German `ɑ`/`a` are normalized.
 
 Attested compounds show their parts underneath; free pairs use `+`.
 Component spellings occur at most once, ignoring case, across sources and pages.
 Compounds with both component bases identical to the input are rejected;
-constructed pairs change both written anchors. Pairs need not form natural phrases.
+constructed pairs change both written anchors. Free-pair alternatives are
+ranked independently by distance, with distinct pronunciations ahead of
+additional homophones, so limited alternatives on one side can cover more
+sounds on the other. Pairs need not form natural phrases.
 
 `DoubleRhymeSearch.kt` rebuilds a deterministic selection before slicing pages.
 It scans indexed vowel buckets, caches sound profiles, and pairs remaining words

@@ -1,6 +1,6 @@
 package com.prosincerity.ghostwriter.dictionary.domain
 
-/** Two independent rimes; vowel agreement admits the loose rhymes used in rap. */
+/** Two independent rimes; multiple vowels admit the loose rhymes used in rap. */
 internal object DoubleRhymePhonetics {
     private val syllabicConsonants = setOf("n̩", "l̩", "m̩")
 
@@ -73,7 +73,9 @@ internal object DoubleRhymePhonetics {
                 if (query.rime == rime) return 0
                 val devoiced = query.devoiced
                 val score = if (devoiced != null && devoiced.size == rime.size &&
-                    rime.indices.all { devoiced[it] == devoice(rime[it]) }) 1 else 2
+                    rime.indices.all { devoiced[it] == devoice(rime[it]) }) 1
+                else if (query.minimum.vowels > 1) 2
+                else continue
                 if (best == null || score < best) best = score
             }
             return best

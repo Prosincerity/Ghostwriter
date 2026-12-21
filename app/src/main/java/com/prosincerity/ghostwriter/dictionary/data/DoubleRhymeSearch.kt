@@ -97,18 +97,25 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData) {
 
         suspend fun ranked(matcher: DoubleRhymePhonetics.Matcher, anchor: String): List<DictionaryMatch> {
             val anchorKey = GermanDecompounder.key(anchor)
-            // Free pairs only display the winning spelling and IPA. Discard decoded
-            // tokens and weaker variants as the cursor advances.
-            val best = mutableMapOf<String, Pair<Int, DictionaryMatch>>()
+            data class Candidate(val ranked: Pair<Int, DictionaryMatch>, val phonemes: String)
+            // Retain a compact pronunciation key for the best variant of each spelling.
+            val best = mutableMapOf<String, Candidate>()
             forEachCandidate(matcher) { word, ipa, source, _, normalized ->
                 val score = matcher.distance(normalized) ?: return@forEachCandidate
                 val key = GermanDecompounder.key(word)
                 if (key == anchorKey || key in used) return@forEachCandidate
                 val candidate = score to DictionaryMatch(word, ipa, source)
                 val previous = best[key]
-                if (previous == null || ranking.compare(candidate, previous) < 0) best[key] = candidate
+                if (previous == null || ranking.compare(candidate, previous.ranked) < 0) {
+                    best[key] = Candidate(candidate, normalized.tokens.joinToString(" "))
+                }
             }
-            return best.values.sortedWith(ranking).map { it.second }
+            val sorted = best.values.sortedWith { first, second -> ranking.compare(first.ranked, second.ranked) }
+            // A limited supply of matching words on the other side should offer
+            // different sounds before alternative spellings of the same sound.
+            val seen = mutableSetOf<String>()
+            val (distinct, homophones) = sorted.partition { seen.add(it.phonemes) }
+            return (distinct + homophones).map { it.ranked.second }
         }
         val left = ranked(leftMatcher, anchors[0])
         val right = if (anchors[0] == anchors[1]) left else ranked(rightMatcher, anchors[1])

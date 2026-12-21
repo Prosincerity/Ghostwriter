@@ -46,6 +46,34 @@ class DoubleRhymeSearchTest {
         assertEquals(listOf("Hat + Bunt"), result.matches.map { it.word })
     }
 
+    @Test fun monosyllableAnchorsRequireMatchingCodasInCompoundsAndPairs() = runBlocking {
+        val rows = listOf(
+            row("Nase", "/ˈnaːzə/"), row("brech", "/bʁɛç/"),
+            row("Straße", "/ˈʃtʁaːsə/"), row("Sprache", "/ˈʃpʁaːxə/"),
+            row("sprech", "/ʃpʁɛç/"), row("frech", "/fʁɛç/"),
+            row("Dame", "/ˈdaːmə/"), row("Brett", "/bʁɛt/"),
+            row("Damebrett", "/ˈdaːməˌbʁɛt/"), row("Welt", "/vɛlt/"),
+        )
+        val result = DictionarySearch(Fixture(rows)).search("Nase brech", "de", DictionarySearchMode.DOUBLE_RHYME)
+
+        assertTrue(result.matches.all { " + " in it.word })
+        assertEquals("Straße", result.matches.first().components.first())
+        assertEquals(setOf("sprech", "frech"), result.matches.map { it.components.last() }.toSet())
+        assertFalse(result.hasNext)
+    }
+
+    @Test fun distinctPronunciationsGetPairSlotsBeforeHomophones() = runBlocking {
+        val rows = listOf(
+            row("Nase", "/ˈnaːzə/"), row("brech", "/bʁɛç/"),
+            row("Aase", "/ˈaːzə/"), row("Ase", "/ˈaːzə/"),
+            row("Straße", "/ˈʃtʁaːsə/"), row("Sprache", "/ˈʃpʁaːxə/"),
+            row("frech", "/fʁɛç/"), row("sprech", "/ʃpʁɛç/"),
+        )
+        val result = DictionarySearch(Fixture(rows)).search("Nase brech", "de", DictionarySearchMode.DOUBLE_RHYME)
+
+        assertEquals(listOf("Aase + frech", "Straße + sprech"), result.matches.map { it.word })
+    }
+
     @Test fun aFullCompoundPageWithLookaheadDoesNotScanStandaloneAlternatives() = runBlocking {
         val compounds = (0..69).flatMap { index ->
             val suffix = "${('a'.code + index / 26).toChar()}${('a'.code + index % 26).toChar()}"
