@@ -24,8 +24,11 @@ internal object ProjectTitleRules {
 
     fun forRename(input: String, currentTitle: String, existingProjects: List<String>): ProjectTitleState {
         val title = normalize(input)
-        // Exclude only the exact current title; a different case variant can belong to another project.
-        val alreadyExists = existingProjects.any { it != currentTitle && it.equals(title, ignoreCase = true) }
+        // Distinct project IDs can share a display title. Skip only one exact match.
+        val currentIndex = existingProjects.indexOf(currentTitle)
+        val alreadyExists = existingProjects.indices.any { index ->
+            index != currentIndex && existingProjects[index].equals(title, ignoreCase = true)
+        }
         return if (alreadyExists) ProjectTitleState.Existing(title) else ProjectTitleState.Available(title)
     }
 }

@@ -62,6 +62,14 @@ class ProjectTitleRulesTest {
             ProjectTitleRules.forRename("alpha", "Alpha", listOf("Alpha", "ALPHA")))
     }
 
+    @Test fun rename_countsAnotherProjectWithTheSameDisplayTitle() {
+        val titles = listOf("Untitled", "Untitled")
+        assertEquals(ProjectTitleState.Existing("untitled"),
+            ProjectTitleRules.forRename("untitled", "Untitled", titles))
+        assertEquals(ProjectTitleState.Available("Verse"),
+            ProjectTitleRules.forRename("Verse", "Untitled", titles))
+    }
+
     @Test fun rename_blankInputChecksUntitledForConflicts() {
         assertEquals(ProjectTitleState.Existing("Untitled"),
             ProjectTitleRules.forRename(" \t", "Alpha", listOf("Alpha", "Untitled")))
