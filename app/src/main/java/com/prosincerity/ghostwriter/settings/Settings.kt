@@ -48,6 +48,7 @@ object Settings {
 
     fun getAutosaveIntervalSeconds(context: Context): Int =
         prefs(context).getInt(KEY_AUTOSAVE_INTERVAL_SECONDS, DEFAULT_INTERVAL_SECONDS)
+            .takeIf { it > 0 } ?: DEFAULT_INTERVAL_SECONDS
 
     fun setAutosaveIntervalSeconds(context: Context, seconds: Int) {
         prefs(context).edit { putInt(KEY_AUTOSAVE_INTERVAL_SECONDS, seconds) }
@@ -55,6 +56,7 @@ object Settings {
 
     fun getAutosaveCount(context: Context): Int =
         prefs(context).getInt(KEY_AUTOSAVE_COUNT, DEFAULT_AUTOSAVE_COUNT)
+            .takeIf { it in COUNT_OPTIONS } ?: DEFAULT_AUTOSAVE_COUNT
 
     fun setAutosaveCount(context: Context, count: Int) {
         prefs(context).edit { putInt(KEY_AUTOSAVE_COUNT, count) }

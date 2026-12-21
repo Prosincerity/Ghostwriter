@@ -59,6 +59,24 @@ class SettingsScreenTest {
     }
 
     @Test
+    fun unsupportedBackupCountFallsBackToAUsableCount() {
+        for (count in listOf(0, 2, 6, 10)) {
+            Settings.setAutosaveCount(testContext, count)
+            assertEquals(Settings.DEFAULT_AUTOSAVE_COUNT, Settings.getAutosaveCount(testContext))
+        }
+    }
+
+    @Test
+    fun nonPositiveAutosaveIntervalsFallBackWithoutChangingPositiveIntervals() {
+        for (seconds in listOf(0, -1)) {
+            Settings.setAutosaveIntervalSeconds(testContext, seconds)
+            assertEquals(Settings.DEFAULT_INTERVAL_SECONDS, Settings.getAutosaveIntervalSeconds(testContext))
+        }
+        Settings.setAutosaveIntervalSeconds(testContext, 1)
+        assertEquals(1, Settings.getAutosaveIntervalSeconds(testContext))
+    }
+
+    @Test
     fun savedFileFont_isShownAndSurvivesPreferencesReload() {
         val file = folder.newFile("Roboto-Regular.ttf")
         appContext.resources.openRawResource(R.font.roboto_regular).use { input ->
