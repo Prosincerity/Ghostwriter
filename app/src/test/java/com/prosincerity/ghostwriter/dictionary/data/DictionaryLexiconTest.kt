@@ -17,9 +17,9 @@ class DictionaryLexiconTest {
             override suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit) {
                 scan(DictionarySearchRows { _, args, onRow ->
                     queries++
-                    val found = words.filter { it in args }
-                    found.forEach { onRow(it, "/a/", IpaSearchKeys.fromIpa("/a/", language)!!) }
-                    found.size
+                    words.filter { it in args }.readFixtureRowsWhile {
+                        onRow(it, "/a/", IpaSearchKeys.fromIpa("/a/", language)!!)
+                    }
                 })
             }
         }
@@ -58,9 +58,9 @@ class DictionaryLexiconTest {
                 scan(DictionarySearchRows { _, args, onRow ->
                     reads++
                     val words = if (source == DictionarySource.WIKTIONARY) listOf("Hund", "Hütte") else listOf("Hund")
-                    val found = words.filter { it in args }
-                    found.forEach { onRow(it, "/hʊnt/", IpaSearchKeys.fromIpa("/hʊnt/", language)!!) }
-                    found.size
+                    words.filter { it in args }.readFixtureRowsWhile {
+                        onRow(it, "/hʊnt/", IpaSearchKeys.fromIpa("/hʊnt/", language)!!)
+                    }
                 })
             }
         }

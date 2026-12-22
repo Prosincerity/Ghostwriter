@@ -331,6 +331,21 @@ class DoubleRhymeSearchTest {
         }
     }
 
+    @Test fun fixtureStopsAtAndCountsTheLastRequestedRow() = runBlocking {
+        val visited = mutableListOf<String>()
+        Fixture(street).withSource("de", DictionarySource.WIKTIONARY) { rows ->
+            val count = rows.readWhile(
+                "SELECT word, ipa FROM dictionary WHERE word IN (?, ?, ?) ORDER BY word",
+                arrayOf("Bande", "Kante", "Nase"),
+            ) { word, _, _ ->
+                visited += word
+                word != "Kante"
+            }
+            assertEquals(2, count)
+        }
+        assertEquals(listOf("Bande", "Kante"), visited)
+    }
+
     internal class Fixture(
         private val wiki: List<DictionaryMatch>, private val espeak: List<DictionaryMatch> = emptyList(),
     ) : DictionarySearchData {
@@ -355,8 +370,7 @@ class DoubleRhymeSearchTest {
                     }
                 }.sortedWith(compareBy<DictionaryMatch> { it.word }.thenBy { it.ipa })
                     .drop(bounds?.get(2)?.toInt() ?: 0).take(bounds?.get(1)?.toInt() ?: Int.MAX_VALUE)
-                batch.forEach { onRow(it.word, it.ipa, IpaSearchKeys.fromIpa(it.ipa, language)!!) }
-                batch.size
+                batch.readFixtureRowsWhile { onRow(it.word, it.ipa, IpaSearchKeys.fromIpa(it.ipa, language)!!) }
             })
         }
     }

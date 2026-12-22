@@ -152,8 +152,7 @@ class DictionarySearchTest {
                     }
                     .sortedWith(ordering)
                     .drop(bounds[2].toInt()).take(bounds[1].toInt())
-                batch.forEach { onRow(it.word, it.ipa, IpaSearchKeys.fromIpa(it.ipa, language)!!) }
-                batch.size
+                batch.readFixtureRowsWhile { onRow(it.word, it.ipa, IpaSearchKeys.fromIpa(it.ipa, language)!!) }
             })
         }
     }
