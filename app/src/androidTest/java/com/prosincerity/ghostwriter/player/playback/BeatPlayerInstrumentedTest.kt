@@ -785,8 +785,7 @@ class BeatPlayerInstrumentedTest {
         wav.put("data".toByteArray(Charsets.US_ASCII))
         wav.putInt(dataSize)
 
-        // Fill one period, then duplicate the populated bytes. Large fixtures
-        // keep the same samples without millions of instrumented putShort calls.
+        // Repeat one period in bulk to avoid millions of instrumented sample writes.
         val periodSamples = minOf(sampleCount, 40)
         repeat(periodSamples) { sampleIndex ->
             val sample = if ((sampleIndex / 20) % 2 == 0) 12_000 else -12_000

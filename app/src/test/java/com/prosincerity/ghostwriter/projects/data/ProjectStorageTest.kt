@@ -381,8 +381,6 @@ class ProjectStorageTest {
     @JvmField
     val tempFolder = TemporaryFolder()
 
-    // --- sanitizeTitle tests ---
-
     @Test
     fun sanitizeTitle_normalTitle_unchanged() {
         assertEquals("My Track", ProjectStorage.sanitizeTitle("My Track"))
@@ -434,8 +432,6 @@ class ProjectStorageTest {
         }
     }
 
-    // --- project deletion tests ---
-
     @Test
     fun deleteProjectDirectory_removesAllProjectContents() {
         val projectDir = tempFolder.newFolder("delete_me")
@@ -454,8 +450,6 @@ class ProjectStorageTest {
         val missingProject = File(tempFolder.root, "missing_project")
         assertFalse(ProjectStorage.deleteProjectDirectory(missingProject))
     }
-
-    // --- project renaming tests ---
 
     @Test
     fun renameProjectDirectory_changesOnlyMetadataAndKeepsLegacyLyricsReadable() {
@@ -929,7 +923,6 @@ class ProjectStorageTest {
         assertTrue(File(projectDir, "autosave4.txt").exists())
         assertTrue(File(projectDir, "autosave5.txt").exists())
 
-        // Lower keepCount to 3 and save new content
         ProjectStorage.rotateAndSave(projectDir, "Snapshot 6", keepCount = 3)
 
         assertTrue(File(projectDir, "autosave1.txt").exists())
@@ -938,8 +931,6 @@ class ProjectStorageTest {
         assertFalse("autosave4 should be pruned", File(projectDir, "autosave4.txt").exists())
         assertFalse("autosave5 should be pruned", File(projectDir, "autosave5.txt").exists())
     }
-
-    // --- loadLatest tests ---
 
     @Test
     fun loadLatest_failedDirectoryListingDoesNotBecomeABlankDraft() {
@@ -972,8 +963,6 @@ class ProjectStorageTest {
         val projectDir = tempFolder.newFolder("empty_track")
         assertEquals("", ProjectStorage.loadLatest(projectDir))
     }
-
-    // --- saveManual tests ---
 
     @Test
     fun saveManual_reportsAutosaveFailureAndRetainsTheManualCopy() {

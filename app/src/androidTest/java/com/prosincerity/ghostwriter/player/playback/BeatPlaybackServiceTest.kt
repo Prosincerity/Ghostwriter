@@ -254,8 +254,7 @@ class BeatPlaybackServiceTest {
                 controller.registerCallback(object : MediaController.Callback() {
                     override fun onSessionDestroyed() { sessionDestroyed = true }
                 })
-                // Resume then remove the task before a queued notification update
-                // can run. Task removal must cancel that update as well as audio.
+                // Task removal must cancel the queued update before it republishes controls.
                 player.pause()
                 player.play()
                 service.onTaskRemoved(Intent(context, MainActivity::class.java))
@@ -365,8 +364,7 @@ class BeatPlaybackServiceTest {
             unbind()
             composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
             try {
-                // Deliver callbacks deterministically; another app taking real audio focus
-                // is outside this test's control. Verify the actual service/notification state.
+                // Inject focus changes to avoid relying on another app taking audio focus.
                 for (loss in listOf(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)) {
                     onMain { service.onAudioFocusChange(loss) }

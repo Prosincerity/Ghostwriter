@@ -109,7 +109,6 @@ class SettingsScreenTest {
         composeRule.onNodeWithText("3").performScrollTo().assertExists()
         select("Autosave interval", "2 minutes")
         select("Autosave backups", "4")
-        // Defaults must remain selectable after choosing other values.
         select("Autosave interval", "1 minute")
         select("Autosave backups", "3")
         select("Autosave interval", "2 minutes")

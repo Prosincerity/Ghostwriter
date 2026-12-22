@@ -223,8 +223,7 @@ class DictionaryScreenTest {
         }
 
         fun submitAndShowError() {
-            // IME animations are outside Compose's test clock. In a lazy list,
-            // a shrinking viewport can dispose the error before assertExists.
+            // IME animation can dispose a lazy item between Compose test assertions.
             Espresso.closeSoftKeyboard()
             composeRule.onNodeWithText("Search").performScrollTo().performClick()
             composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lookup failed"))

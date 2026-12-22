@@ -203,7 +203,7 @@ class EditorScreenTest {
                         val onMain = android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
                         savedOnMain.set(onMain)
                         saveStarted.countDown()
-                        // Keep the old implementation's main-thread failure immediate.
+                        // Blocking Main here would prevent the test from releasing the save.
                         if (!onMain) assertTrue(releaseSave.await(10, TimeUnit.SECONDS))
                         true
                     },
@@ -451,8 +451,7 @@ class EditorScreenTest {
 
     @Test
     fun awaitingPlaybackConnection_onEveryEntryAllowsEditingAndSaving() {
-        // Hold service connections pending, so this exercises the otherwise brief
-        // first composition rather than waiting for the fully loaded editor.
+        // Delay binding so the test observes the editor before the service connects.
         val connections = mutableSetOf<ServiceConnection>()
         val pendingContext = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = this
@@ -574,8 +573,7 @@ class EditorScreenTest {
                 androidx.compose.ui.test.hasText("Written before playback connected"),
             )
             composeRule.runOnIdle { visible.value = false }
-            // The state change schedules removal; the exit save runs when
-            // Compose actually disposes the editor in the next recomposition.
+            // Visibility changes first. Disposal queues the save on recomposition.
             composeRule.waitForIdle()
             composeRule.onNode(hasSetTextAction()).assertDoesNotExist()
             composeRule.waitUntil(5_000) {
@@ -993,8 +991,7 @@ class EditorScreenTest {
             setEditorContent(projectTitle, showEditor) { openedDictionary = true }
             waitUntilTextExists("Long audio file")
 
-            // Hold the storage monitor used at extraction startup so the loading
-            // state can be checked without racing the decoder on faster devices.
+            // Hold the storage monitor to observe loading before extraction can finish.
             storageThread = Thread {
                 synchronized(ProjectStorage) {
                     storageLocked.countDown()

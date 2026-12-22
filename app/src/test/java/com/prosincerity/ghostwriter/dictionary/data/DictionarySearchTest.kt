@@ -7,7 +7,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Runs the production search loop with offline rows in place of Android SQLite. */
 class DictionarySearchTest {
     @Test
     fun equallySupportedGermanFormsKeepTheShorterSpellingAcrossSources() = runBlocking {

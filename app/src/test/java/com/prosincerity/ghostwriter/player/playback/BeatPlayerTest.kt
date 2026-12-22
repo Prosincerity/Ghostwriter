@@ -53,8 +53,6 @@ class BeatPlayerTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
-    // --- Default state ---
-
     @Test
     fun freshPlayer_startsStoppedWithWholeBeatLoopingAndFullVolume() {
         val player = BeatPlayer()
@@ -81,8 +79,6 @@ class BeatPlayerTest {
             assertFalse(player.isPlaying)
         }
     }
-
-    // --- Loop toggle ---
 
     @Test
     fun toggleLoop_cyclesModesAndNotifiesTheOwnerWithUpdatedPlaybackState() {
@@ -112,8 +108,6 @@ class BeatPlayerTest {
         assertEquals(BeatLoopMode.OFF, player.loopMode)
         assertFalse(player.isLooping)
     }
-
-    // --- Volume ---
 
     @Test
     fun setVolume_clampsValuesOutsideValidRange() {

@@ -67,7 +67,6 @@ class MediaDecoderBoundaryTest {
         assertEquals(listOf(source), directory.listFiles()!!.toList())
     }
 
-    /** A real container made offline with AOSP APIs, with no bundled binary fixture. */
     private fun videoOnly(): File {
         val source = File(directory, "video-only.mp4")
         val encoder = MediaCodec.createEncoderByType("video/avc")

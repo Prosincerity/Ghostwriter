@@ -381,7 +381,6 @@ class WaveformViewTest {
                             onAddMarker = onAdd,
                             onMarkerClick = onClick,
                             onMarkerMoveFinished = { marker, position ->
-                                // Use the editor's reference lookup and list normalization.
                                 val index = markers.value.indexOfFirst { it === marker }
                                 if (index >= 0) {
                                     markers.value = markers.value.toMutableList().apply {

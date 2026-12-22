@@ -82,7 +82,6 @@ class LyricsNotepadTest {
             }
         }
 
-        // An empty notepad shows the writing prompt.
         composeRule.onNodeWithText("Start writing...").assertExists()
         composeRule.runOnIdle { lyrics = "First line\nSecond line" }
         val defaults = textLayout().layoutInput.style
