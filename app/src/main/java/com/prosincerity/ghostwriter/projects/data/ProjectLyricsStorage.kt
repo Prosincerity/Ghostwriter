@@ -54,13 +54,12 @@ internal object ProjectLyricsStorage {
 
     fun saveManual(
         projectDir: File,
-        fileName: String,
         content: String,
         keepCount: Int,
         now: () -> Long = System::currentTimeMillis,
     ): Boolean =
         runCatching {
-            writeSnapshot(File(projectDir, fileName), content, now)
+            writeSnapshot(File(projectDir, MANUAL_FILE_NAME), content, now)
             rotateAndSave(projectDir, content, keepCount, now)
         }.getOrDefault(false)
 

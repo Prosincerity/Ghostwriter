@@ -143,7 +143,7 @@ class MainActivityTest {
     fun duplicateProjectName_opensExistingLyricsWithoutCreatingAnotherProject() {
         val title = uniqueProjectTitle("Existing")
         val project = ProjectStorage.createProject(composeRule.activity, title)
-        assertTrue(ProjectStorage.saveManual(project, title, "original lyrics", 3))
+        assertTrue(ProjectStorage.saveManual(project, "original lyrics", 3))
         try {
             composeRule.activityRule.scenario.recreate()
             waitUntilTextExists(title)

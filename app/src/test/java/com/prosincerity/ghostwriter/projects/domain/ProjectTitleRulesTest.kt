@@ -23,6 +23,11 @@ class ProjectTitleRulesTest {
         assertEquals("New / track", ProjectTitleRules.resolve(" New / track ", listOf("Other")))
     }
 
+    @Test fun resolve_preservesSlashesInDisplayTitles() {
+        assertEquals("My/Track", ProjectTitleRules.resolve("my/track", listOf("My/Track")))
+        assertEquals("New/Track", ProjectTitleRules.resolve("New/Track", emptyList()))
+    }
+
     @Test fun creation_blankInputOpensExistingUntitledProject() {
         assertEquals(ProjectTitleState.Existing("UNTITLED"),
             ProjectTitleRules.forCreation(" \t", listOf("UNTITLED")))

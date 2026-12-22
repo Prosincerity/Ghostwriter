@@ -166,7 +166,7 @@ class ProjectStorageBeatTest {
             assertTrue(extractionStarted.await(5, TimeUnit.SECONDS))
 
             val save = executor.submit<Boolean> {
-                ProjectStorage.saveManual(project, "non_blocking_waveform", "lyrics", 3)
+                ProjectStorage.saveManual(project, "lyrics", 3)
             }
 
             assertTrue(save.get(1, TimeUnit.SECONDS))

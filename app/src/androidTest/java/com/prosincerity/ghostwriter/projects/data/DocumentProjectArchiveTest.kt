@@ -61,7 +61,7 @@ class DocumentProjectArchiveTest {
         DocumentsContract.createDocument(resolver, parent,
             if (directory) DocumentsContract.Document.MIME_TYPE_DIR else "application/json", name)!!
     private fun draft(project: File, text: String) {
-        assertTrue(ProjectStorage.saveManual(project, "unused title", text, 3))
+        assertTrue(ProjectStorage.saveManual(project, text, 3))
     }
 
     private fun removeLocalLyrics(project: File) {
@@ -564,7 +564,7 @@ class DocumentProjectArchiveTest {
     @Test fun restoringOldAppDataWithExtraBackupsLoadsTheLatestSharedLyrics() {
         val project = ProjectStorage.createProjectDirectory(localRoot, "song")
         for (index in 1..5) {
-            assertTrue(ProjectStorage.saveManual(project, "song", "old take $index", 5))
+            assertTrue(ProjectStorage.saveManual(project, "old take $index", 5))
         }
         archive.save(project, 3)
         val oldWorkingCopy = File(localRoot, ".app-backup")

@@ -31,7 +31,7 @@ class EditorSaveQueueTest {
 
     @Test fun cancelledScreen_doesNotCancelAnAcceptedExitSave() {
         val project = temporaryFolder.newFolder()
-        val session = EditorLyricsSession(project, "song")
+        val session = EditorLyricsSession(project)
         val saving = queue.enqueue(project, "final draft") { session.finish("final draft", 3) }
         val screen = Job()
         CoroutineScope(screen + dispatcher).launch { saving.await() }
@@ -46,8 +46,8 @@ class EditorSaveQueueTest {
 
     @Test fun reopenedEditor_savesAfterThePreviousVisitsPendingExit() {
         val project = temporaryFolder.newFolder()
-        val oldSession = EditorLyricsSession(project, "song")
-        val newSession = EditorLyricsSession(project, "song")
+        val oldSession = EditorLyricsSession(project)
+        val newSession = EditorLyricsSession(project)
         val releaseOldSave = CompletableDeferred<Unit>()
         queue.enqueue(project, "old visit") {
             releaseOldSave.await()

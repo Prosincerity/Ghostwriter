@@ -9,7 +9,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import kotlin.text.Charsets.UTF_8
 
 class ProjectStorageTest {
     @Test
@@ -67,22 +66,30 @@ class ProjectStorageTest {
     }
 
     @Test
-    fun sanitizeTitle_truncatesTwoAndThreeByteCharactersAndTrailingSpaces() {
-        for (character in listOf("é", "字")) {
-            val sanitized = ProjectStorage.sanitizeTitle(character.repeat(300))
-            assertTrue(sanitized.toByteArray(UTF_8).size <= 251)
-            assertEquals(character.repeat(251 / character.toByteArray(UTF_8).size), sanitized)
+    fun displayTitles_neverDetermineProjectOrSnapshotPaths() {
+        val titles = listOf(
+            "My Track", "   My Track   ", "Track/with:slash?and*colon", "../outside",
+            ".", "..", "...", "   ....   ", ".hidden_track.", "", "   ", "autosave1",
+            "a".repeat(250) + " .suffix", "a".repeat(300), "é".repeat(300),
+            "字".repeat(300), "🎵".repeat(100),
+        )
+        for (title in titles) {
+            val project = ProjectStorage.createProjectDirectory(tempFolder.root, title)
+            assertEquals(tempFolder.root, project.parentFile)
+            assertTrue(ProjectStorage.isProjectId(project.name))
+            assertTrue(ProjectStorage.saveManual(project, "lyrics", keepCount = 3))
+            assertEquals("lyrics", File(project, "lyrics.txt").readText())
+            assertEquals("lyrics", ProjectStorage.loadLatest(project))
+            assertEquals(title.trim().ifBlank { "Untitled" }, ProjectStorage.loadMetadata(project, "fallback").title)
         }
-        assertEquals("a".repeat(250), ProjectStorage.sanitizeTitle("a".repeat(250) + " .suffix"))
     }
-
 
     @Test
     fun autosaveNamedProject_keepsManualSnapshotAndBackupHistorySeparate() {
         for (title in listOf("autosave1", "autosave2", "autosave5", "autosave10", "AUTOSAVE1")) {
             val project = tempFolder.newFolder(title)
             ProjectStorage.rotateAndSave(project, "first", 3)
-            assertTrue(ProjectStorage.saveManual(project, title, "manual", 3))
+            assertTrue(ProjectStorage.saveManual(project, "manual", 3))
             assertEquals("first", File(project, "autosave2.txt").readText())
             assertTrue(File(project, "lyrics.txt").setLastModified(1_000L))
             ProjectStorage.rotateAndSave(project, "latest", 3)
@@ -96,7 +103,7 @@ class ProjectStorageTest {
     @Test
     fun renameToAndFromAutosaveName_preservesManualSaveAndBackupRing() {
         val project = tempFolder.newFolder("track")
-        assertTrue(ProjectStorage.saveManual(project, "track", "manual", 3))
+        assertTrue(ProjectStorage.saveManual(project, "manual", 3))
         File(project, "lyrics.txt").setLastModified(1000L)
         ProjectStorage.rotateAndSave(project, "latest", 3)
         for (title in listOf("autosave1", "autosave1.manual", "autosave1", "autosave2", "renamed")) {
@@ -186,19 +193,13 @@ class ProjectStorageTest {
     @Test
     fun reservedTitle_recoversDedicatedManualSaveWhenAutosavesAreUnreadable() {
         val project = tempFolder.newFolder("autosave1")
-        assertTrue(ProjectStorage.saveManual(project, "autosave1", "manual", 3))
+        assertTrue(ProjectStorage.saveManual(project, "manual", 3))
         val newest = File(project, "autosave1.txt")
         assertTrue(newest.delete())
         assertTrue(newest.mkdir())
 
         assertEquals("manual", ProjectStorage.loadLatest(project))
         assertEquals("manual", File(project, "lyrics.txt").readText())
-    }
-
-    @Test
-    fun resolveProjectTitle_reusesExistingCasingAndSanitizedName() {
-        assertEquals("My/Track", ProjectStorage.resolveProjectTitle("my/track", listOf("My/Track")))
-        assertEquals("New/Track", ProjectStorage.resolveProjectTitle("New/Track", emptyList()))
     }
 
     @Test
@@ -373,64 +374,13 @@ class ProjectStorageTest {
     @Test
     fun saveFailures_areReportedToCaller() {
         val missing = File(tempFolder.root, "missing")
-        assertFalse(ProjectStorage.saveManual(missing, "song", "lyrics", 3))
+        assertFalse(ProjectStorage.saveManual(missing, "lyrics", 3))
         assertFalse(ProjectStorage.saveMetadata(missing, ProjectMetadata("song")))
     }
 
     @Rule
     @JvmField
     val tempFolder = TemporaryFolder()
-
-    @Test
-    fun sanitizeTitle_normalTitle_unchanged() {
-        assertEquals("My Track", ProjectStorage.sanitizeTitle("My Track"))
-    }
-
-    @Test
-    fun sanitizeTitle_trimsWhitespace() {
-        assertEquals("My Track", ProjectStorage.sanitizeTitle("   My Track   "))
-    }
-
-    @Test
-    fun sanitizeTitle_replacesIllegalCharacters() {
-        assertEquals("Track_with_slash_and_colon", ProjectStorage.sanitizeTitle("Track/with:slash?and*colon"))
-    }
-
-    @Test
-    fun sanitizeTitle_disallowsDirectoryTraversal() {
-        assertEquals("untitled", ProjectStorage.sanitizeTitle(".."))
-        assertEquals("untitled", ProjectStorage.sanitizeTitle("."))
-        assertEquals("untitled", ProjectStorage.sanitizeTitle("..."))
-        assertEquals("untitled", ProjectStorage.sanitizeTitle("   ....   "))
-    }
-
-    @Test
-    fun sanitizeTitle_stripsLeadingAndTrailingDots() {
-        assertEquals("hidden_track", ProjectStorage.sanitizeTitle(".hidden_track."))
-    }
-
-    @Test
-    fun sanitizeTitle_emptyOrBlank_returnsUntitled() {
-        assertEquals("untitled", ProjectStorage.sanitizeTitle(""))
-        assertEquals("untitled", ProjectStorage.sanitizeTitle("   "))
-    }
-
-    @Test
-    fun sanitizeTitle_limitsUtf8LengthSoTheManualSaveNameFitsTheFilesystem() {
-        for (title in listOf("a".repeat(300), "🎵".repeat(100))) {
-            val sanitized = ProjectStorage.sanitizeTitle(title)
-
-            assertTrue(
-                "Sanitized title must leave room for the .txt extension: $sanitized",
-                sanitized.toByteArray(UTF_8).size <= 251,
-            )
-            assertFalse(sanitized.last().isHighSurrogate())
-
-            val project = File(tempFolder.root, sanitized)
-            assertTrue(project.mkdir())
-            assertTrue(ProjectStorage.saveManual(project, title, "lyrics", keepCount = 3))
-        }
-    }
 
     @Test
     fun deleteProjectDirectory_removesAllProjectContents() {
@@ -529,7 +479,7 @@ class ProjectStorageTest {
             assertTrue(setLastModified(2_000L))
         }
 
-        assertTrue(ProjectLyricsStorage.saveManual(project, "lyrics.txt", "new lyrics", 3, now = { 1_000L }))
+        assertTrue(ProjectLyricsStorage.saveManual(project, "new lyrics", 3, now = { 1_000L }))
 
         assertEquals("new lyrics", ProjectStorage.loadLatest(project))
         assertEquals("new lyrics", File(project, "lyrics.txt").readText())
@@ -971,7 +921,7 @@ class ProjectStorageTest {
         assertTrue(blockedAutosave.mkdir())
         File(blockedAutosave, "keep").writeText("blocked autosave")
 
-        val saved = ProjectStorage.saveManual(project, "song", "new lyrics", 3)
+        val saved = ProjectStorage.saveManual(project, "new lyrics", 3)
 
         assertFalse("An incomplete manual save must report failure", saved)
         assertEquals("new lyrics", File(project, "lyrics.txt").readText())
@@ -983,10 +933,10 @@ class ProjectStorageTest {
     @Test
     fun saveManual_replacesLyricsAndSynchronizesAutosaveWithoutTemporaryFiles() {
         val projectDir = tempFolder.newFolder("Summer_Bars")
-        assertTrue(ProjectStorage.saveManual(projectDir, "Summer Bars", "first draft", keepCount = 3))
+        assertTrue(ProjectStorage.saveManual(projectDir, "first draft", keepCount = 3))
         assertEquals("first draft", File(projectDir, "lyrics.txt").readText())
         assertEquals("first draft", File(projectDir, "autosave1.txt").readText())
-        assertTrue(ProjectStorage.saveManual(projectDir, "Summer Bars", "Spitting heat", keepCount = 3))
+        assertTrue(ProjectStorage.saveManual(projectDir, "Spitting heat", keepCount = 3))
 
         val manualFile = File(projectDir, "lyrics.txt")
         assertTrue("Manual file should exist", manualFile.exists())

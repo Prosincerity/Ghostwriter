@@ -22,7 +22,7 @@ class EditorLyricsSessionTest {
             writeText("blocked snapshot")
         }
         var archived = false
-        val session = EditorLyricsSession(project, "song") { _, _ -> archived = true; true }
+        val session = EditorLyricsSession(project) { _, _ -> archived = true; true }
 
         assertFalse(session.finish("final lyrics", 3))
         assertFalse(session.finish("stale disposal", 3))
@@ -37,7 +37,7 @@ class EditorLyricsSessionTest {
     fun repeatedExitRetainsSharedSaveFailureAndTheFinalLocalLyrics() {
         val project = temporaryFolder.newFolder("failed_shared_exit")
         val attemptedLyrics = mutableListOf<String>()
-        val session = EditorLyricsSession(project, "song") { directory, _ ->
+        val session = EditorLyricsSession(project) { directory, _ ->
             attemptedLyrics += ProjectStorage.loadLatest(directory)
             false
         }
@@ -54,7 +54,7 @@ class EditorLyricsSessionTest {
     fun repeatedSuccessfulExitKeepsItsResultAndTheFinalLyrics() {
         val project = temporaryFolder.newFolder("successful_exit")
         val archivedLyrics = mutableListOf<String>()
-        val session = EditorLyricsSession(project, "song") { directory, _ ->
+        val session = EditorLyricsSession(project) { directory, _ ->
             archivedLyrics += ProjectStorage.loadLatest(directory)
             true
         }
@@ -70,7 +70,7 @@ class EditorLyricsSessionTest {
         val project = temporaryFolder.newFolder("song")
         var available = false
         val archived = mutableListOf<String>()
-        val session = EditorLyricsSession(project, "song") { directory, _ ->
+        val session = EditorLyricsSession(project) { directory, _ ->
             if (available) archived.add(ProjectStorage.loadLatest(directory))
             available
         }
@@ -92,7 +92,7 @@ class EditorLyricsSessionTest {
         File(project, "autosave1.txt").mkdir()
         File(project, "autosave1.txt/keep").writeText("unrelated")
         var persisted = false
-        val session = EditorLyricsSession(project, "blocked") { _, _ -> persisted = true; true }
+        val session = EditorLyricsSession(project) { _, _ -> persisted = true; true }
         assertFalse(session.autosave("new", 3))
         assertFalse(persisted)
         assertFalse(session.finish("final", 3))
@@ -101,7 +101,7 @@ class EditorLyricsSessionTest {
     @Test
     fun manualAndPeriodicSaves_persistLyricsBeforeExit() {
         val project = temporaryFolder.newFolder("song")
-        val session = EditorLyricsSession(project, "song")
+        val session = EditorLyricsSession(project)
 
         assertTrue(session.saveManual("first verse", 3))
         assertEquals("first verse", File(project, "lyrics.txt").readText())
@@ -115,7 +115,7 @@ class EditorLyricsSessionTest {
     @Test
     fun queuedManualSave_afterExitCannotOverwriteFinalLyrics() {
         val project = temporaryFolder.newFolder("song")
-        val session = EditorLyricsSession(project, "song")
+        val session = EditorLyricsSession(project)
         assertTrue(session.saveManual("saved verse", 3))
         assertTrue(File(project, "lyrics.txt").setLastModified(1_000L))
 
@@ -130,7 +130,7 @@ class EditorLyricsSessionTest {
     @Test
     fun queuedAutosave_andRepeatedExitCannotOverwriteFinalLyrics() {
         val project = temporaryFolder.newFolder("song")
-        val session = EditorLyricsSession(project, "song")
+        val session = EditorLyricsSession(project)
         session.finish("latest lyrics", 3)
         session.autosave("stale periodic snapshot", 3)
         session.finish("stale disposal", 3)
@@ -142,10 +142,10 @@ class EditorLyricsSessionTest {
     @Test
     fun reopeningProject_allowsNewSavesWithoutRevivingOldSession() {
         val project = temporaryFolder.newFolder("song")
-        val oldSession = EditorLyricsSession(project, "song")
+        val oldSession = EditorLyricsSession(project)
         oldSession.finish("before settings", 3)
 
-        val newSession = EditorLyricsSession(project, "song")
+        val newSession = EditorLyricsSession(project)
         assertTrue(newSession.saveManual("after settings", 3))
         oldSession.autosave("before settings", 3)
 

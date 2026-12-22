@@ -17,7 +17,6 @@ import org.json.JSONTokener
 object ProjectStorage {
     internal const val PROJECT_DIRECTORY = "ghostwriter"
 
-    private const val MAX_PROJECT_TITLE_UTF8_BYTES = 251
     // Checked under the storage monitor before committing a decoded waveform.
     private var beatMutationRevision = 0L
 
@@ -137,52 +136,13 @@ object ProjectStorage {
 
     /** A failed autosave can return false after the manual snapshot has been written. */
     @Synchronized
-    fun saveManual(projectDir: File, title: String, content: String, keepCount: Int): Boolean =
-        ProjectLyricsStorage.saveManual(
-            projectDir,
-            ProjectLyricsStorage.MANUAL_FILE_NAME,
-            content,
-            keepCount,
-        )
-
-    fun manualSaveFileName(@Suppress("UNUSED_PARAMETER") title: String): String =
-        ProjectLyricsStorage.MANUAL_FILE_NAME
+    fun saveManual(projectDir: File, content: String, keepCount: Int): Boolean =
+        ProjectLyricsStorage.saveManual(projectDir, content, keepCount)
 
     /** Rotates the backup ring only when the lyrics have changed. */
     @Synchronized
     fun rotateAndSave(projectDir: File, content: String, keepCount: Int): Boolean =
         ProjectLyricsStorage.rotateAndSave(projectDir, content, keepCount)
-
-    fun sanitizeTitle(title: String): String {
-        val cleaned = title.trim()
-            .replace(Regex("""[\\/:*?"<>|\x00-\x1F]"""), "_")
-            .trim { it == '.' || it == ' ' }
-        val truncated = cleaned.truncateToUtf8Bytes(MAX_PROJECT_TITLE_UTF8_BYTES)
-            .trimEnd { it == '.' || it == ' ' }
-        return truncated.ifBlank { "untitled" }
-    }
-
-    private fun String.truncateToUtf8Bytes(maxBytes: Int): String {
-        var byteCount = 0
-        var endIndex = 0
-        while (endIndex < length) {
-            val codePoint = codePointAt(endIndex)
-            val codePointBytes = when {
-                codePoint <= 0x7F -> 1
-                codePoint <= 0x7FF -> 2
-                codePoint <= 0xFFFF -> 3
-                else -> 4
-            }
-            if (byteCount + codePointBytes > maxBytes) break
-            byteCount += codePointBytes
-            endIndex += Character.charCount(codePoint)
-        }
-        return substring(0, endIndex)
-    }
-
-    /** Reuse an existing display title's casing when matching a requested title. */
-    fun resolveProjectTitle(title: String, existingProjects: List<String>): String =
-        ProjectTitleRules.resolve(title, existingProjects)
 
     fun metadataFile(projectDir: File): File =
         File(projectDir, "project.json")

@@ -167,7 +167,7 @@ private fun LoadedEditor(
     val playback = rememberBeatPlayback(projectId, projectTitle)
     val haptics = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
-    val lyricsSession = remember(projectDir, projectTitle) { EditorLyricsSession(projectDir, projectTitle, persistLyrics) }
+    val lyricsSession = remember(projectDir, projectTitle) { EditorLyricsSession(projectDir, persistLyrics) }
 
     var keepCount by remember(project) { mutableIntStateOf(project.autosaveCount) }
 

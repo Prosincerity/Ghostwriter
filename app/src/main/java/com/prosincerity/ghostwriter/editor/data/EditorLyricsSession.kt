@@ -7,7 +7,6 @@ import java.io.File
 /** Serializes lyric writes from one visit to the editor. */
 internal class EditorLyricsSession(
     private val projectDir: File,
-    private val projectTitle: String,
     private val persistLyrics: (File, Int) -> Boolean = { _, _ -> true },
 ) {
     private var finished = false
@@ -15,7 +14,7 @@ internal class EditorLyricsSession(
 
     @Synchronized
     fun saveManual(lyrics: String, keepCount: Int): Boolean =
-        !finished && ProjectStorage.saveManual(projectDir, projectTitle, lyrics, keepCount) &&
+        !finished && ProjectStorage.saveManual(projectDir, lyrics, keepCount) &&
             persistLyrics(projectDir, keepCount)
 
     @Synchronized

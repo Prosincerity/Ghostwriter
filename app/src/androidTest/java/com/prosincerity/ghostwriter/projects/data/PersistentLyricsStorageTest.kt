@@ -56,7 +56,7 @@ class PersistentLyricsStorageTest {
     @Test fun connectRemembersFolderAndReconciliationRestoresDeletedWorkingCopy() {
         val project = ProjectStorage.createProject(context, "Test Persistent ${testName.methodName}")
         projects += project.name
-        assertTrue(ProjectStorage.saveManual(project, "unused", "retained lyrics", 3))
+        assertTrue(ProjectStorage.saveManual(project, "retained lyrics", 3))
         PersistentLyricsStorage.connect(context, tree)
         assertEquals(tree.toString(), Settings.getPersistentLyricsFolder(context))
         assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission && it.isWritePermission })
@@ -75,7 +75,7 @@ class PersistentLyricsStorageTest {
         val drafts = List(6) { index ->
             ProjectStorage.createProject(context, "Batch $index").also {
                 projects += it.name
-                assertTrue(ProjectStorage.saveManual(it, "unused", "lyrics $index", 3))
+                assertTrue(ProjectStorage.saveManual(it, "lyrics $index", 3))
             }
         }
         PersistentLyricsStorage.connect(context, tree)
@@ -96,7 +96,7 @@ class PersistentLyricsStorageTest {
         Settings.setPersistentLyricsFolder(context, tree.toString())
         assertTrue(PersistentLyricsStorage.save(context, project, 3))
         context.contentResolver.call(provider, "failWrites", scope, Bundle().apply { putBoolean("enabled", true) })
-        assertTrue(ProjectStorage.saveManual(project, "unused", "local draft", 3))
+        assertTrue(ProjectStorage.saveManual(project, "local draft", 3))
         assertFalse(PersistentLyricsStorage.save(context, project, 3))
         context.contentResolver.call(provider, "fault", scope, Bundle().apply { putString("kind", "delete") })
         assertFalse(PersistentLyricsStorage.delete(context, project.name))
