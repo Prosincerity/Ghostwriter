@@ -28,15 +28,6 @@ internal object WaveformPeaks {
         }
     }
 
-    fun bucketIndexForTimestamp(
-        timestampUs: Long,
-        durationUs: Long,
-        bucketCount: Int,
-    ): Int? {
-        if (durationUs <= 0L || bucketCount <= 0) return null
-        return bucketIndex(timestampUs, durationUs, bucketCount)
-    }
-
     private fun bucketIndex(timestampUs: Long, durationUs: Long, bucketCount: Int): Int {
         val clampedTimestampUs = timestampUs.coerceIn(0L, durationUs)
         val bucketIndex = try {
@@ -128,12 +119,6 @@ internal object WaveformPeaks {
             frameIndex = end
         }
         return frameIndex.toLong()
-    }
-
-    fun pcmAmplitude(buffer: ByteBuffer, encoding: PcmEncoding): Int = when (encoding) {
-        PcmEncoding.PCM_8BIT -> abs((buffer.get().toInt() and 0xFF) - 128) * 256
-        PcmEncoding.PCM_FLOAT -> (abs(buffer.float).coerceAtMost(1f) * 32_767f).toInt()
-        PcmEncoding.PCM_16BIT -> abs(buffer.short.toInt())
     }
 
     private fun peakOfSamples(

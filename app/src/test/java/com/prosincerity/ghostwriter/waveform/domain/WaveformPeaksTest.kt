@@ -7,28 +7,29 @@ import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
+import kotlin.math.abs
 
 class WaveformPeaksTest {
     @Test
-    fun bucketIndexForTimestamp_mapsTimestampsToEvenBuckets() {
-        assertEquals(0, WaveformPeaks.bucketIndexForTimestamp(0L, 1_000L, 4))
-        assertEquals(0, WaveformPeaks.bucketIndexForTimestamp(249L, 1_000L, 4))
-        assertEquals(1, WaveformPeaks.bucketIndexForTimestamp(250L, 1_000L, 4))
-        assertEquals(3, WaveformPeaks.bucketIndexForTimestamp(999L, 1_000L, 4))
+    fun appendFrames_mapsTimestampsToEvenBuckets() {
+        assertEquals(0, singleFrameBucket(0L, 1_000L, 4))
+        assertEquals(0, singleFrameBucket(249L, 1_000L, 4))
+        assertEquals(1, singleFrameBucket(250L, 1_000L, 4))
+        assertEquals(3, singleFrameBucket(999L, 1_000L, 4))
     }
 
     @Test
-    fun bucketIndexForTimestamp_clampsTimestampsToTheWaveformBounds() {
-        assertEquals(0, WaveformPeaks.bucketIndexForTimestamp(-1L, 1_000L, 4))
-        assertEquals(3, WaveformPeaks.bucketIndexForTimestamp(1_000L, 1_000L, 4))
-        assertEquals(3, WaveformPeaks.bucketIndexForTimestamp(2_000L, 1_000L, 4))
+    fun appendFrames_clampsTimestampsToTheWaveformBounds() {
+        assertEquals(0, singleFrameBucket(-1L, 1_000L, 4))
+        assertEquals(3, singleFrameBucket(1_000L, 1_000L, 4))
+        assertEquals(3, singleFrameBucket(2_000L, 1_000L, 4))
     }
 
     @Test
-    fun bucketIndexForTimestamp_doesNotOverflowForExtremeContainerMetadata() {
+    fun appendFrames_doesNotOverflowForExtremeContainerMetadata() {
         assertEquals(
             999,
-            WaveformPeaks.bucketIndexForTimestamp(
+            singleFrameBucket(
                 timestampUs = Long.MAX_VALUE - 1,
                 durationUs = Long.MAX_VALUE,
                 bucketCount = 1_000,
@@ -37,17 +38,11 @@ class WaveformPeaksTest {
     }
 
     @Test
-    fun bucketIndexForTimestamp_rejectsInvalidDimensions() {
-        assertEquals(null, WaveformPeaks.bucketIndexForTimestamp(0L, 0L, 4))
-        assertEquals(null, WaveformPeaks.bucketIndexForTimestamp(0L, 1_000L, 0))
-    }
-
-    @Test
-    fun pcmAmplitude_decodesSupportedSampleFormats() {
+    fun appendFrames_decodesSupportedSampleFormats() {
         for ((sample, amplitude) in listOf(0x00 to 32_768, 0x80 to 0, 0xFF to 32_512)) {
             assertEquals(
                 amplitude,
-                WaveformPeaks.pcmAmplitude(
+                singleFramePeak(
                     ByteBuffer.wrap(byteArrayOf(sample.toByte())),
                     PcmEncoding.PCM_8BIT,
                 ),
@@ -55,7 +50,7 @@ class WaveformPeaksTest {
         }
         assertEquals(
             32_768,
-            WaveformPeaks.pcmAmplitude(
+            singleFramePeak(
                 ByteBuffer.wrap(byteArrayOf(0x00, 0x80.toByte())).order(ByteOrder.LITTLE_ENDIAN),
                 PcmEncoding.PCM_16BIT,
             ),
@@ -64,16 +59,16 @@ class WaveformPeaksTest {
             .putFloat(-0.5f).apply { flip() }
         assertEquals(
             16_383,
-            WaveformPeaks.pcmAmplitude(floatSample, PcmEncoding.PCM_FLOAT),
+            singleFramePeak(floatSample, PcmEncoding.PCM_FLOAT),
         )
     }
 
     @Test
-    fun pcmAmplitude_clampsFloatSamplesOutsideTheSupportedRange() {
+    fun appendFrames_clampsFloatSamplesOutsideTheSupportedRange() {
         for (value in listOf(-2f, 2f)) {
             val sample = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
                 .putFloat(value).apply { flip() }
-            assertEquals(32_767, WaveformPeaks.pcmAmplitude(sample, PcmEncoding.PCM_FLOAT))
+            assertEquals(32_767, singleFramePeak(sample, PcmEncoding.PCM_FLOAT))
         }
     }
 
@@ -245,13 +240,15 @@ class WaveformPeaksTest {
 
     @Test
     fun appendFrames_invalidBucketDimensionsProduceNoPeaks() {
-        for ((duration, buckets) in listOf(0L to IntArray(2), 1000L to IntArray(0))) {
+        for ((duration, buckets) in listOf(0L to IntArray(4), -1L to IntArray(2), 1000L to IntArray(0))) {
+            val input = pcm16(123)
             val frames = WaveformPeaks.appendFrames(
-                pcm16(123), PcmFormat(1, 1000, PcmEncoding.PCM_16BIT),
+                input, PcmFormat(1, 1000, PcmEncoding.PCM_16BIT),
                 0L, duration, buckets, { false },
             )
 
             assertEquals(0L, frames)
+            assertEquals(0, input.position())
             assertArrayEquals(IntArray(buckets.size), buckets)
         }
     }
@@ -323,12 +320,10 @@ class WaveformPeaksTest {
                                 while (reference.remaining() >= frameBytes) {
                                     var peak = 0
                                     repeat(channels) {
-                                        peak = maxOf(peak, WaveformPeaks.pcmAmplitude(reference, encoding))
+                                        peak = maxOf(peak, scalarAmplitude(reference, encoding))
                                     }
-                                    val bucket = WaveformPeaks.bucketIndexForTimestamp(
-                                        timestamp + frames * 1_000_000L / sampleRate,
-                                        duration, bucketCount,
-                                    )!!
+                                    val time = timestamp + frames * 1_000_000L / sampleRate
+                                    val bucket = referenceBucket(time, duration, bucketCount)
                                     expected[bucket] = maxOf(expected[bucket], peak)
                                     frames++
                                 }
@@ -431,6 +426,33 @@ class WaveformPeaksTest {
                 WaveformPeaks.PacketTiming(0L, initial, packet, decoded)
             }
         }
+    }
+
+    private fun singleFrameBucket(timestampUs: Long, durationUs: Long, bucketCount: Int): Int {
+        val buckets = IntArray(bucketCount)
+        val format = PcmFormat(1, 1000, PcmEncoding.PCM_16BIT)
+        assertEquals(1L, WaveformPeaks.appendFrames(pcm16(1), format, timestampUs, durationUs, buckets, { false }))
+        return buckets.indexOf(1)
+    }
+
+    private fun singleFramePeak(buffer: ByteBuffer, encoding: PcmEncoding): Int {
+        val buckets = IntArray(1)
+        val format = PcmFormat(1, 1000, encoding)
+        assertEquals(1L, WaveformPeaks.appendFrames(buffer, format, 0L, 1000L, buckets, { false }))
+        return buckets.single()
+    }
+
+    // Exact arithmetic keeps the reference independent of the decoder's overflow fallback.
+    private fun referenceBucket(time: Long, duration: Long, count: Int): Int = when {
+        time <= 0L -> 0
+        time >= duration -> count - 1
+        else -> (time.toBigInteger() * count.toBigInteger() / duration.toBigInteger()).toInt()
+    }
+
+    private fun scalarAmplitude(buffer: ByteBuffer, encoding: PcmEncoding): Int = when (encoding) {
+        PcmEncoding.PCM_8BIT -> abs((buffer.get().toInt() and 0xFF) - 128) * 256
+        PcmEncoding.PCM_FLOAT -> (abs(buffer.float).coerceAtMost(1f) * 32_767f).toInt()
+        PcmEncoding.PCM_16BIT -> abs(buffer.short.toInt())
     }
 
     private fun pcm16(vararg samples: Short): ByteBuffer =
