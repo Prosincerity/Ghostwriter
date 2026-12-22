@@ -6,9 +6,9 @@ import com.prosincerity.ghostwriter.waveform.data.WaveformCache
 import android.content.Context
 import com.prosincerity.ghostwriter.projects.domain.ProjectTitleRules
 import com.prosincerity.ghostwriter.waveform.data.WaveformExtractor
+import com.prosincerity.ghostwriter.waveform.domain.checkWaveformCancelled
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.CancellationException
 import java.util.UUID
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -147,9 +147,6 @@ object ProjectStorage {
     fun waveformCacheDirectory(context: Context, projectDir: File): File =
         File(context.cacheDir, "waveforms/${projectDir.name}").apply { mkdirs() }
 
-    fun waveformCacheFile(projectDir: File): File =
-        WaveformCache.file(projectDir)
-
     /**
      * Look up [targetSampleCount] peaks in the supplied cache directory. Return null if the file
      * is missing, incompatible or unreadable.
@@ -164,10 +161,11 @@ object ProjectStorage {
         amplitudes: IntArray,
     ): Boolean = WaveformCache.save(projectDir, targetSampleCount, amplitudes)
 
-    /** Return false if an existing cache file could not be deleted. */
-    @Synchronized
-    internal fun invalidateWaveformCache(projectDir: File): Boolean =
+    private fun invalidateBeatWaveforms(projectDir: File, waveformDirectory: File) {
+        // Older versions stored peaks in the project directory.
         WaveformCache.invalidate(projectDir)
+        if (waveformDirectory != projectDir) WaveformCache.invalidate(waveformDirectory)
+    }
 
     /**
      * Read cached peaks or decode [beatFile] off the main thread. A cache write failure or
@@ -207,13 +205,13 @@ object ProjectStorage {
         if (!belongsToProject) return IntArray(0)
 
         val beatRevisionAtStart = synchronized(this) { beatMutationRevision }
-        throwIfWaveformCancelled(shouldCancel)
+        checkWaveformCancelled(shouldCancel)
         loadCachedWaveform(waveformDirectory, targetSampleCount)?.let { return it }
 
         // Decode outside the storage monitor so saves can proceed. Check the revision before
         // caching.
         val amplitudes = extract(beatFile, targetSampleCount)
-        throwIfWaveformCancelled(shouldCancel)
+        checkWaveformCancelled(shouldCancel)
         if (amplitudes.size == targetSampleCount) {
             synchronized(this) {
                 if (beatMutationRevision == beatRevisionAtStart) {
@@ -222,10 +220,6 @@ object ProjectStorage {
             }
         }
         return amplitudes
-    }
-
-    private fun throwIfWaveformCancelled(shouldCancel: () -> Boolean) {
-        if (shouldCancel()) throw CancellationException("Waveform extraction cancelled")
     }
 
     fun loadMetadata(projectDir: File, fallbackTitle: String): ProjectMetadata {
@@ -330,8 +324,7 @@ object ProjectStorage {
         projectDir.listFiles { file -> file.isProjectBeatFile() && file != destFile }
             ?.forEach { it.delete() }
 
-        invalidateWaveformCache(projectDir)
-        if (waveformDirectory != projectDir) invalidateWaveformCache(waveformDirectory)
+        invalidateBeatWaveforms(projectDir, waveformDirectory)
 
         val currentMeta = loadMetadata(projectDir, projectDir.name)
         val updatedMeta = currentMeta.copy(
@@ -345,12 +338,6 @@ object ProjectStorage {
         }
 
         return destFile
-    }
-
-    /** Clear local beat metadata and markers, then attempt to delete the audio and cached peaks. */
-    @Synchronized
-    fun removeBeatFromProject(projectDir: File, waveformDirectory: File = projectDir) {
-        removeBeatAndPersist(projectDir, waveformDirectory) { true }
     }
 
     /**
@@ -401,8 +388,7 @@ object ProjectStorage {
         return synchronized(this) {
             projectDir.listFiles { file -> file.isProjectBeatFile() }?.forEach { it.delete() }
             beatMutationRevision++
-            invalidateWaveformCache(projectDir)
-            if (waveformDirectory != projectDir) invalidateWaveformCache(waveformDirectory)
+            invalidateBeatWaveforms(projectDir, waveformDirectory)
             loadMetadata(projectDir, projectDir.name)
         }
     }

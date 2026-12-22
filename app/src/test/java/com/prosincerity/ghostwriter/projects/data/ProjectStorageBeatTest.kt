@@ -1,5 +1,6 @@
 package com.prosincerity.ghostwriter.projects.data
 
+import com.prosincerity.ghostwriter.waveform.data.WaveformCache
 import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
 
 import org.junit.Assert.assertEquals
@@ -29,7 +30,7 @@ class ProjectStorageBeatTest {
             }
             assertTrue(result.isEmpty())
         }
-        assertFalse(ProjectStorage.waveformCacheFile(project).exists())
+        assertFalse(WaveformCache.file(project).exists())
     }
 
     @Test
@@ -76,7 +77,7 @@ class ProjectStorageBeatTest {
         }
 
         assertTrue(result.exceptionOrNull() is CancellationException)
-        assertFalse(ProjectStorage.waveformCacheFile(project).exists())
+        assertFalse(WaveformCache.file(project).exists())
         assertEquals("beat", beat.readText())
     }
 
@@ -85,7 +86,7 @@ class ProjectStorageBeatTest {
         val project = tempFolder.newFolder("cancel_during_extraction")
         val beat = File(project, "beat.mp3").apply { writeText("beat") }
         assertTrue(ProjectStorage.saveCachedWaveform(project, 2, intArrayOf(7, 8)))
-        val cacheBefore = ProjectStorage.waveformCacheFile(project).readBytes().toList()
+        val cacheBefore = WaveformCache.file(project).readBytes().toList()
         var cancelled = false
 
         val result = runCatching {
@@ -96,7 +97,7 @@ class ProjectStorageBeatTest {
         }
 
         assertTrue(result.exceptionOrNull() is CancellationException)
-        assertEquals(cacheBefore, ProjectStorage.waveformCacheFile(project).readBytes().toList())
+        assertEquals(cacheBefore, WaveformCache.file(project).readBytes().toList())
         assertEquals("beat", beat.readText())
     }
 
@@ -121,7 +122,7 @@ class ProjectStorageBeatTest {
     fun loadOrExtractWaveform_regeneratesCorruptOrDifferentResolutionCaches() {
         val project = tempFolder.newFolder("regenerate_waveform")
         val beat = File(project, "beat.mp3").apply { writeText("beat") }
-        ProjectStorage.waveformCacheFile(project).writeText("not a waveform")
+        WaveformCache.file(project).writeText("not a waveform")
 
         val regenerated = ProjectStorage.loadOrExtractWaveform(project, beat, 2) { _, targetCount ->
             IntArray(targetCount) { 7 }
@@ -139,7 +140,7 @@ class ProjectStorageBeatTest {
         val project = tempFolder.newFolder("failed_waveform")
         val beat = File(project, "beat.mp3").apply { writeText("beat") }
         assertTrue(ProjectStorage.loadOrExtractWaveform(project, beat, 3) { _, _ -> IntArray(0) }.isEmpty())
-        assertFalse(ProjectStorage.waveformCacheFile(project).exists())
+        assertFalse(WaveformCache.file(project).exists())
 
         val recovered = ProjectStorage.loadOrExtractWaveform(project, beat, 3) { _, _ -> intArrayOf(4, 5, 6) }
         assertEquals(listOf(4, 5, 6), recovered.toList())
@@ -293,7 +294,7 @@ class ProjectStorageBeatTest {
     val tempFolder = TemporaryFolder()
 
     @Test
-    fun removeBeatFromProject_onlyDeletesSupportedProjectBeatFiles() {
+    fun removeBeatAndPersist_onlyDeletesSupportedProjectBeatFiles() {
         val project = tempFolder.newFolder("selective_beat_removal")
         File(project, "beat.mp3").writeText("assigned")
         File(project, "beat.wav").writeText("stale")
@@ -301,7 +302,7 @@ class ProjectStorageBeatTest {
         File(project, "beat-remix.mp3").writeText("keep")
         File(project, "beat.flac").mkdir()
 
-        ProjectStorage.removeBeatFromProject(project)
+        ProjectStorage.removeBeatAndPersist(project, project) { true }
 
         assertFalse(File(project, "beat.mp3").exists())
         assertFalse(File(project, "beat.wav").exists())
@@ -326,7 +327,7 @@ class ProjectStorageBeatTest {
 
             assertEquals("beat.mp3", assigned.name)
             assertEquals("new mp3 content", assigned.readText())
-            assertFalse(ProjectStorage.waveformCacheFile(projectDir).exists())
+            assertFalse(WaveformCache.file(projectDir).exists())
             assertEquals(setOf("beat.mp3", "project.json"), projectDir.list()!!.toSet())
             val meta = ProjectStorage.loadMetadata(projectDir, "ReplacedBeatSong")
             assertEquals("beat.mp3", meta.beatFile)
@@ -354,7 +355,7 @@ class ProjectStorageBeatTest {
     }
 
     @Test
-    fun removeBeatFromProject_metadataFailureRetainsBeatAndWaveform() {
+    fun removeBeatAndPersist_metadataFailureRetainsBeatAndWaveform() {
         val project = tempFolder.newFolder("failed_removal")
         val beat = ProjectStorage.assignBeatToProject(project, "original.wav") { it.writeText("audio") }
         assertTrue(ProjectStorage.saveCachedWaveform(project, 2, intArrayOf(7, 8)))
@@ -362,7 +363,7 @@ class ProjectStorageBeatTest {
         File(project, "project.json/keep").apply { parentFile!!.mkdir(); writeText("blocked metadata") }
 
         assertThrows(java.io.IOException::class.java) {
-            ProjectStorage.removeBeatFromProject(project)
+            ProjectStorage.removeBeatAndPersist(project, project) { error("Cannot publish failed metadata") }
         }
 
         assertEquals("audio", beat.readText())
@@ -466,7 +467,7 @@ class ProjectStorageBeatTest {
     }
 
     @Test
-    fun removeBeatFromProject_deletesBeatAndClearsItsTimeline() {
+    fun removeBeatAndPersist_deletesBeatAndClearsItsTimeline() {
         val projectDir = tempFolder.newFolder("AcapellaTrack")
         val sourceBeat = tempFolder.newFile("temp_beat.mp3")
         sourceBeat.writeText("audio")
@@ -481,10 +482,10 @@ class ProjectStorageBeatTest {
         val beatFile = File(projectDir, "beat.mp3")
         assertTrue(beatFile.exists())
 
-        ProjectStorage.removeBeatFromProject(projectDir)
+        ProjectStorage.removeBeatAndPersist(projectDir, projectDir) { true }
 
         assertFalse("Beat file should be deleted", beatFile.exists())
-        assertFalse(ProjectStorage.waveformCacheFile(projectDir).exists())
+        assertFalse(WaveformCache.file(projectDir).exists())
         val meta = ProjectStorage.loadMetadata(projectDir, "AcapellaTrack")
         assertNull(meta.beatFile)
         assertNull(meta.beatOriginalName)
