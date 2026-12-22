@@ -10,6 +10,7 @@ jacoco {
 
 apply(from = rootProject.file("gradle/coverage.gradle.kts"))
 
+val verifyRelease = providers.gradleProperty("ghostwriter.releaseCheck").orNull == "true"
 val includeDictionaryProbe = providers.gradleProperty("ghostwriter.dictionaryProbe").orNull == "true"
 
 android {
@@ -28,7 +29,7 @@ android {
         versionCode = 6
         versionName = "1.3.0-beta.2"
 
-        testInstrumentationRunner = if (providers.gradleProperty("ghostwriter.releaseCheck").orNull == "true")
+        testInstrumentationRunner = if (verifyRelease)
             "com.prosincerity.ghostwriter.dictionary.data.EspeakReleaseCheckInstrumentation"
         else "androidx.test.runner.AndroidJUnitRunner"
         if (includeDictionaryProbe) {
@@ -52,7 +53,7 @@ android {
 
     signingConfigs {
         create("releaseVerification") {
-            if (providers.gradleProperty("ghostwriter.releaseCheck").orNull == "true") {
+            if (verifyRelease) {
                 val releaseStore = providers.environmentVariable("GHOSTWRITER_RELEASE_KEYSTORE").orNull
                     ?: throw GradleException("Run python3 scripts/build_release.py --device DEVICE_SERIAL for signed release verification")
                 storeFile = file(releaseStore)
@@ -82,7 +83,7 @@ android {
             matchingFallbacks += listOf("release")
         }
     }
-    if (providers.gradleProperty("ghostwriter.releaseCheck").orNull == "true") {
+    if (verifyRelease) {
         testBuildType = "releaseCheck"
     }
     testCoverage {

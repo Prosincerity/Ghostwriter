@@ -1,7 +1,6 @@
 """Release packaging must preserve source identity and exclude signing material."""
 from pathlib import Path
 import json
-import os
 import subprocess
 import tempfile
 import unittest
