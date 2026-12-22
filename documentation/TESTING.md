@@ -4,43 +4,36 @@ This guide defines verification scope, test design, device access, and coverage 
 
 ## Verification scope
 
-Run checks locally, headless, and offline after caching dependencies and SDK components.
-The repository has no GitHub Actions test workflow.
+Run checks locally and headlessly, using offline mode once dependencies and
+SDK components are cached. Choose checks that exercise the changed behavior.
+A test task that compiles the affected code also covers compilation.
 
-| Change stage | Required checks |
+| Change | Required checks |
 | --- | --- |
-| Documentation only | Review the diff, commands, identifiers, and links; do not run Gradle or device tests |
-| Code step | Compile and run JVM tests for the touched class; use Android compilation for Android-only code |
-| Logical code batch | Run the full JVM suite once |
-| Android-bound change | Run one relevant device class or method for media, SAF, Compose UI, or permissions |
-| Merge gate | Pass both full suites, combined and aggregated module gates, and changed-line coverage |
+| Documentation only | Review the diff, commands, identifiers and links. Skip Gradle and devices. |
+| App code | Compile the affected variant and run the relevant JVM tests for testable logic. |
+| Android behavior such as media, SAF, Compose UI or permissions | Run a relevant device method or class. See [device access](#device-access) for the fallback. |
+| Merge | Pass [both full suites, combined and aggregated module gates, and changed-line coverage](#coverage-and-merge-gate). |
 
-Do not rerun passing checks unless covered code changes. Reserve full Android
-and coverage runs for the merge gate. Fix or report failures; never skip,
-delete, or weaken a failing test to obtain a pass.
+Broaden JVM testing when a change affects multiple features or focused tests
+cannot establish the impact. Reuse passing results while the code and relevant
+inputs are unchanged. Reserve full device and coverage runs for the merge gate
+unless the task calls for them. [Release checks](RELEASING.md#device-checks)
+still apply before distribution.
 
 ## Test design
 
-- For bug fixes, write and run a regression test first. Confirm failure comes
-  from the intended bug, then fix it and confirm the test passes.
-- Write tests alongside new logic; use test-first development when the design
-  is clear. Keep one behavior per test and assert observable outcomes.
-- Test private details or call order only when they form part of the contract.
-  A no-throw assertion is valid only when not throwing is the specified behavior.
-- Cover happy paths, empty/null/maximum/off-by-one boundaries, errors, invalid
-  input, and both outcomes of applicable decisions.
-- Keep UI and wiring thin. Put logic in UI-free classes; use many JVM tests,
-  fewer integration tests, and very few end-to-end tests.
-- Use controlled clocks, dispatchers, fakes, and isolated temporary storage.
-  Avoid shared mutable state, test-order dependencies, real time, network,
-  randomness, and pre-existing filesystem state.
-- Use idling, `waitUntil`, or explicit synchronization instead of sleeps.
-  Remove the cause of flakiness; do not add retries. Report flaky tests.
-- Require a written reason and linked issue for `@Ignore` or disabled tests.
-- Keep minimal fixtures beside tests. Use committed samples for parsers;
-  exclude secrets, real user data, and production endpoints.
-- Report tests taking more than a few seconds, with names and measured durations.
-  Retain test and coverage reports for review.
+- Cover new behavior and relevant boundaries or failure paths. For fixes,
+  add a regression test and confirm it detects the original bug where feasible.
+  Assert observable outcomes, including call order only when it is contractual.
+- Prefer JVM tests for UI-independent logic. Use device tests for Android
+  behavior. Isolate time, storage and external inputs. Keep fixtures free of
+  secrets, user data and production endpoints.
+- Synchronize UI tests with idling or `waitUntil`. Investigate flaky tests
+  instead of masking failures with sleeps or retries. Never skip, weaken or remove
+  a failing test to get a pass. Disabled tests need a reason and linked issue.
+- Retain test and coverage reports. Report flaky tests and identify slow tests
+  by name and measured duration when investigating runtime.
 
 ## Checks without a device
 
@@ -50,7 +43,7 @@ Run from the repository root. Focused example:
 ./gradlew --offline :app:testDebugUnitTest --tests '*ProjectStorageTest*'
 ```
 
-Full JVM batch check and Android test compilation:
+Full JVM suite and Android test compilation:
 
 ```sh
 ./gradlew --offline :app:testDebugUnitTest
@@ -70,8 +63,9 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/report_slow_tests.py app/build/test-results
 ```
 
-The tooling suite also checks feature package paths, dependency cycles, and the
-waveform/player ownership boundaries defined in [AGENTS.md](../AGENTS.md).
+For package moves, `scripts/test_package_layout.py` checks feature paths,
+dependency cycles and the waveform/player ownership boundaries in the
+[source layout](README.md#source-layout).
 
 JVM results are in `app/build/test-results/` and `app/build/reports/tests/`.
 Lint reports are in `app/build/reports/`.
@@ -83,17 +77,18 @@ every tool invoking ADB, including connected Gradle tasks, requires elevated
 execution permission (`sandbox_permissions="require_escalated"`). Sandboxed
 ADB can crash in this environment.
 
-Confirm an already connected emulator or physical device, then select its serial:
+Select an already connected emulator or physical device. Replace
+`DEVICE_SERIAL` with its serial from the list.
 
 ```sh
 ~/Android/Sdk/platform-tools/adb devices -l
-read -r -p 'Device serial: ' ANDROID_SERIAL
-export ANDROID_SERIAL
+export ANDROID_SERIAL='DEVICE_SERIAL'
 ```
 
 Wireless debugging must already be paired and connected. Outside Distrobox,
 use ADB from the SDK configured in `local.properties`. If no device is available,
-compile Android tests and leave execution to the maintainer.
+compile the Android tests and report device verification as pending.
+Compilation alone cannot satisfy the merge gate.
 
 Focused example; append `#methodName` to the class value to select a method:
 
