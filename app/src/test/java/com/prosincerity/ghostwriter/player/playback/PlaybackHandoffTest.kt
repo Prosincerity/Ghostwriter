@@ -31,6 +31,15 @@ class PlaybackHandoffTest {
         assertFalse(nearEnd.isAligned(100, 10000, true, 1150))
     }
 
+    @Test fun unknownDuration_advancesWithoutWrappingOrOverflow() {
+        for (looping in listOf(false, true)) {
+            val plan = PlaybackHandoff.plan(4200, -1, looping, 1000)
+            assertEquals(4350, plan.positionMs)
+            assertTrue(plan.isAligned(4360, -1, looping, 1160))
+            assertEquals(Int.MAX_VALUE, PlaybackHandoff.plan(Int.MAX_VALUE, -1, looping, 1000).positionMs)
+        }
+    }
+
     @Test fun nonloopingTail_clampsAtEndWithoutWrapping() {
         val plan = PlaybackHandoff.plan(9900, 10000, false, 1000)
         assertEquals(10000, plan.positionMs)

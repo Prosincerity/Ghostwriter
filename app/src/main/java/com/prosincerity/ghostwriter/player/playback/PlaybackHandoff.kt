@@ -20,6 +20,12 @@ internal data class PlaybackHandoff(val positionMs: Int, val startAtMs: Long) {
 
         private fun position(value: Long, durationMs: Int, looping: Boolean): Int =
             if (looping && durationMs > 0) (value % durationMs).toInt()
-            else value.coerceIn(0, durationMs.toLong()).toInt()
+            else clampPlaybackPosition(value, durationMs)
     }
+}
+
+/** A negative MediaPlayer duration leaves only the transport's integer limit as an upper bound. */
+internal fun clampPlaybackPosition(positionMs: Long, durationMs: Int): Int {
+    val end = if (durationMs < 0) Int.MAX_VALUE else durationMs
+    return positionMs.coerceIn(0L, end.toLong()).toInt()
 }

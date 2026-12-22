@@ -142,6 +142,7 @@ fun WaveformView(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(durationMs, markers, viewportWidthPx) {
+                    if (durationMs <= 0L) return@pointerInput
                     detectTapGestures(
                         onTap = { offset -> onSeekFinished(seekAt(offset.x)) },
                         onLongPress = { offset ->
@@ -150,7 +151,8 @@ fun WaveformView(
                         },
                     )
                 }
-                .pointerInput(viewportWidthPx) {
+                .pointerInput(durationMs, viewportWidthPx) {
+                    if (durationMs <= 0L) return@pointerInput
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         val currentViewport = latestViewport.value
                         if (
@@ -313,6 +315,7 @@ fun WaveformView(
                                 range = 0f..durationMs.coerceAtLeast(0L).toFloat(),
                             )
                             setProgress { requestedPosition ->
+                                if (durationMs <= 0L) return@setProgress false
                                 onMarkerMoveFinished(
                                     marker,
                                     requestedPosition.toLong().coerceIn(0L, durationMs),
@@ -333,6 +336,7 @@ fun WaveformView(
                             )
                         }
                         .pointerInput(marker, durationMs, viewportWidthPx, overlayLeftPx) {
+                            if (durationMs <= 0L) return@pointerInput
                             var dragStartPointerX = 0f
                             var dragStartMarkerX = 0f
                             detectDragGestures(

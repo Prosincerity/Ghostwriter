@@ -214,13 +214,10 @@ class BeatPlayer(
         if (isPlaying) pause() else play()
     }
 
-    /**
-     * Ignore seeks before preparation. Otherwise clamp [positionMs] to `0..durationMs`.
-     * @throws IllegalArgumentException if the prepared player reports a negative duration.
-     */
+    /** Ignore seeks before preparation. Limit seeks to the beat's end once its duration is known. */
     fun seekTo(positionMs: Int) {
         if (!prepared) return
-        val clamped = positionMs.coerceIn(0, durationMs)
+        val clamped = clampPlaybackPosition(positionMs.toLong(), durationMs)
         when {
             pendingPlayback != null -> completeHandoff(isPlaying, clamped, continuation = false)
             smoothPlayback != null -> smoothPlayback?.seekTo(clamped)
@@ -274,7 +271,7 @@ class BeatPlayer(
         }
         player?.setVolume(volume, volume)
         if (hadSmoothPlayback) {
-            player?.seekTo(position.coerceIn(0, durationMs))
+            player?.seekTo(clampPlaybackPosition(position.toLong(), durationMs))
             if (playing) player?.start()
         }
         updateLoopWakeLock()

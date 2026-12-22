@@ -57,6 +57,7 @@ import com.prosincerity.ghostwriter.player.domain.resolveBeatPanelState
 import com.prosincerity.ghostwriter.waveform.domain.WaveformViewport
 import com.prosincerity.ghostwriter.player.playback.BeatPlayer
 import com.prosincerity.ghostwriter.player.playback.BeatLoopMode
+import com.prosincerity.ghostwriter.player.playback.clampPlaybackPosition
 import com.prosincerity.ghostwriter.core.ui.theme.GhostButtonShape
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
@@ -251,6 +252,11 @@ internal fun BeatPlayerPanel(
                     }
                 }
                 BeatPanelState.Waveform -> beatPlayer?.let { player ->
+                    val seek: (Long) -> Unit = { positionMs ->
+                        val target = clampPlaybackPosition(positionMs, durationMs)
+                        player.seekTo(target)
+                        currentPositionMs = target
+                    }
                     Column(
                         modifier = Modifier.weight(1f),
                     ) {
@@ -259,17 +265,10 @@ internal fun BeatPlayerPanel(
                             durationMs = durationMs.toLong(),
                             currentPositionMs = { currentPositionMs.toLong() },
                             markers = markers,
-                            onSeekFinished = { positionMs ->
-                                player.seekTo(positionMs.toInt())
-                                currentPositionMs = positionMs.toInt()
-                            },
+                            onSeekFinished = seek,
                             onAddMarker = onAddMarker,
                             onMarkerClick = { marker ->
-                                val markerPositionMs = marker.positionMs
-                                    .coerceIn(0L, durationMs.toLong())
-                                    .toInt()
-                                player.seekTo(markerPositionMs)
-                                currentPositionMs = markerPositionMs
+                                seek(marker.positionMs)
                                 onMarkerClick(marker)
                             },
                             onMarkerMoveFinished = onMarkerMove,

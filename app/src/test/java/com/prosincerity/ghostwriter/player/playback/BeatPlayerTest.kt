@@ -14,6 +14,16 @@ import java.io.File
 class BeatPlayerTest {
 
     @Test
+    fun seekBounds_preserveUnknownDurationAndLimitKnownPositions() {
+        assertEquals(0, clampPlaybackPosition(-1L, -1))
+        assertEquals(500, clampPlaybackPosition(500L, -1))
+        assertEquals(Int.MAX_VALUE, clampPlaybackPosition(Long.MAX_VALUE, -1))
+        assertEquals(0, clampPlaybackPosition(500L, 0))
+        assertEquals(400, clampPlaybackPosition(500L, 400))
+        assertEquals(300, clampPlaybackPosition(300L, 400))
+    }
+
+    @Test
     fun unpreparedTransport_keepsPlaybackStoppedWithoutStartingTheService() {
         val actions = listOf<(BeatPlayer) -> Unit>(
             { it.play() }, { it.pause() }, { it.togglePlayPause() }, { it.seekTo(5000) },

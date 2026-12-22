@@ -43,6 +43,7 @@ import com.prosincerity.ghostwriter.core.ui.theme.GhostSecondary
 import com.prosincerity.ghostwriter.core.ui.theme.GhostText
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -340,6 +341,33 @@ class WaveformViewTest {
         composeRule.runOnIdle { assertSame(replacement, clicked) }
     }
 
+    @Test
+    fun unknownDuration_rejectsMarkerMovesWithoutChangingTheTimeline() {
+        val original = marker("Marker", 3000, MarkerLoopRole.NONE)
+        val markers = mutableStateOf(listOf(original))
+        renderWaveform(markers, durationMs = mutableStateOf(-1L))
+
+        composeRule.onNodeWithTag("Waveform marker Marker")
+            .performSemanticsAction(SemanticsActions.SetProgress) { move -> assertFalse(move(500f)) }
+
+        composeRule.runOnIdle { assertSame(original, markers.value.single()) }
+    }
+
+    @Test
+    fun scrubbing_waitsForDurationAndUsesItWhenAvailable() {
+        val duration = mutableStateOf(-1L)
+        val seeks = mutableListOf<Long>()
+        renderWaveform(mutableStateOf(emptyList()), durationMs = duration, onSeek = { seeks += it })
+
+        drag(0.1f, 0.9f)
+        composeRule.runOnIdle {
+            assertTrue(seeks.isEmpty())
+            duration.value = DURATION_MS
+        }
+        drag(0.1f, 0.9f)
+        composeRule.runOnIdle { assertTrue(seeks.any { it > DURATION_MS / 2 }) }
+    }
+
     private fun assertMarkerPreviewPosition(expectedPositionMs: Float) {
         val rangeInfo = composeRule.onNodeWithTag("Waveform marker Marker")
             .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
@@ -363,6 +391,7 @@ class WaveformViewTest {
         initialViewport: WaveformViewport = WaveformViewport(),
         position: MutableState<Long> = mutableStateOf(0L),
         onAdd: (Long) -> Unit = {},
+        durationMs: MutableState<Long> = mutableStateOf(DURATION_MS),
         onClick: (WaveformMarker) -> Unit = {},
     ) {
         val viewport = mutableStateOf(initialViewport)
@@ -374,7 +403,7 @@ class WaveformViewTest {
                     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
                         WaveformView(
                             amplitudes = intArrayOf(1000, 2000, 1000),
-                            durationMs = DURATION_MS,
+                            durationMs = durationMs.value,
                             currentPositionMs = { position.value },
                             markers = markers.value,
                             onSeekFinished = onSeek,
