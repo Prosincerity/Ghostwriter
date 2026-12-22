@@ -34,7 +34,7 @@ object ProjectStorage {
         if (isProjectId(projectId)) return File(root, projectId).also {
             require(it.isDirectory) { "Project no longer exists" }
         }
-        val title = normalizeTitle(projectId)
+        val title = ProjectTitleRules.normalize(projectId)
         return root.listFiles()?.firstOrNull {
             it.isDirectory && loadMetadata(it, it.name).title == title
         } ?: createProjectDirectory(root, title)
@@ -57,7 +57,7 @@ object ProjectStorage {
     internal fun createProjectDirectory(root: File, title: String): File {
         val directory = File(root, UUID.randomUUID().toString())
         check(directory.mkdir()) { "Couldn't create project" }
-        if (!saveMetadata(directory, ProjectMetadata(title = normalizeTitle(title)))) {
+        if (!saveMetadata(directory, ProjectMetadata(title = ProjectTitleRules.normalize(title)))) {
             directory.delete()
             throw IOException("Couldn't save project information")
         }
@@ -66,8 +66,6 @@ object ProjectStorage {
 
     internal fun isProjectId(value: String): Boolean =
         runCatching { UUID.fromString(value).toString() == value }.getOrDefault(false)
-
-    fun normalizeTitle(title: String): String = ProjectTitleRules.normalize(title)
 
     /** Convert old title folders once; keep every lyric/beat file and snapshot age. */
     @Synchronized
@@ -78,37 +76,35 @@ object ProjectStorage {
                 val destination = File(root, UUID.randomUUID().toString())
                 // Persist the display title before changing its fallback folder name.
                 // A failed migration leaves the original directory available for retry.
-                runCatching {
-                    val json = readMetadataJson(source) ?: metadata.toJsonObject()
-                    json.put("title", metadata.title)
-                    // Freeze old missing timestamps once; otherwise the tolerant
-                    // reader invents new times on every shared save/checkpoint.
-                    val metadataTime = metadataFile(source).lastModified().takeIf { it > 0L }
-                        ?: source.lastModified()
-                    if (!json.has("createdAt")) json.put("createdAt", metadataTime)
-                    if (!json.has("updatedAt")) json.put("updatedAt", maxOf(metadataTime,
-                        source.listFiles { it.isFile && it.extension == "txt" }
-                            ?.maxOfOrNull { it.lastModified() } ?: 0L))
-                    StagedFileWriter.writeText(metadataFile(source), json.toString(2))
-                    if (!source.renameTo(destination)) throw IOException("Couldn't migrate ${source.name}")
-                }.getOrThrow()
+                val json = readMetadataJson(source) ?: metadata.toJsonObject()
+                json.put("title", metadata.title)
+                // Freeze old missing timestamps once; otherwise the tolerant
+                // reader invents new times on every shared save/checkpoint.
+                val metadataTime = metadataFile(source).lastModified().takeIf { it > 0L }
+                    ?: source.lastModified()
+                if (!json.has("createdAt")) json.put("createdAt", metadataTime)
+                if (!json.has("updatedAt")) json.put("updatedAt", maxOf(metadataTime,
+                    source.listFiles { it.isFile && it.extension == "txt" }
+                        ?.maxOfOrNull { it.lastModified() } ?: 0L))
+                StagedFileWriter.writeText(metadataFile(source), json.toString(2))
+                if (!source.renameTo(destination)) throw IOException("Couldn't migrate ${source.name}")
             }
     }
 
-    fun deleteProject(context: Context, projectId: String): Boolean {
+    private fun findProjectDirectory(context: Context, projectId: String): File? {
         val root = rootDir(context)
-        val directory = if (isProjectId(projectId)) File(root, projectId) else
-            root.listFiles()?.firstOrNull { it.isDirectory && loadMetadata(it, it.name).title == projectId }
-                ?: return false
+        if (isProjectId(projectId)) return File(root, projectId)
+        return root.listFiles()?.firstOrNull { it.isDirectory && loadMetadata(it, it.name).title == projectId }
+    }
+
+    fun deleteProject(context: Context, projectId: String): Boolean {
+        val directory = findProjectDirectory(context, projectId) ?: return false
         return deleteProjectDirectory(directory)
     }
 
     /** Renaming changes metadata only; project identity, lyrics and playback paths stay stable. */
     fun renameProject(context: Context, projectId: String, requestedTitle: String): String? {
-        val root = rootDir(context)
-        val directory = if (isProjectId(projectId)) File(root, projectId) else
-            root.listFiles()?.firstOrNull { it.isDirectory && loadMetadata(it, it.name).title == projectId }
-                ?: return null
+        val directory = findProjectDirectory(context, projectId) ?: return null
         return renameProjectDirectory(directory, requestedTitle)?.name
     }
 
@@ -122,7 +118,7 @@ object ProjectStorage {
     internal fun renameProjectDirectory(projectDir: File, requestedTitle: String): File? {
         if (!projectDir.isDirectory) return null
         val metadata = loadMetadata(projectDir, projectDir.name)
-        val title = normalizeTitle(requestedTitle)
+        val title = ProjectTitleRules.normalize(requestedTitle)
         if (metadata.title == title) return projectDir
         return projectDir.takeIf { saveMetadata(it, metadata.copy(title = title)) }
     }
