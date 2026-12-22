@@ -1,8 +1,7 @@
 import groovy.json.JsonSlurper
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
-// Apply in each Android module. These paths are the uninstrumented outputs
-// of the pinned AGP's built-in Kotlin compiler and javac, not jacocoDebug/dirs.
+// JaCoCo needs the pinned Android plugin's uninstrumented Kotlin and Java classes here.
 val policyFile = rootProject.file("gradle/coverage-policy.json")
 val policy = JsonSlurper().parse(policyFile) as Map<*, *>
 val exclusions = (policy["classExclusions"] as List<*>).map { it as String }

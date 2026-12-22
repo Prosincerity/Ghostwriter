@@ -115,7 +115,7 @@ def dex_native_methods(data):
         def string(index):
             if index >= string_count: raise ReleaseError("Invalid DEX string index")
             _, start = uleb(u32(string_table + index * 4))
-            # All descriptors and native names checked here are ASCII; unrelated MUTF-8 strings are never decoded.
+            # The expected JNI names and descriptors are ASCII. Other DEX strings may use modified UTF-8.
             return data[start:data.index(0, start)].decode("ascii")
         def descriptor(index):
             if index >= type_count: raise ReleaseError("Invalid DEX type index")
@@ -123,7 +123,6 @@ def dex_native_methods(data):
         found = set()
         for index in range(class_count):
             definition = class_table + index * 32
-            # Check raw bytes to avoid decoding unrelated class names.
             type_index = u32(definition)
             if type_index >= type_count: raise ReleaseError("Invalid DEX class index")
             _, start = uleb(u32(string_table + u32(type_table + type_index * 4) * 4))
