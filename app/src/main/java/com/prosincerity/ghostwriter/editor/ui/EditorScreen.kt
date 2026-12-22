@@ -259,9 +259,12 @@ private fun LoadedEditor(
                         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
                     }
                 } else {
-                    metadata = withContext(Dispatchers.IO) {
+                    val recovered = withContext(Dispatchers.IO) {
                         ProjectStorage.loadMetadata(projectDir, projectTitle)
                     }
+                    // A newer edit can arrive while the failed save is being reloaded.
+                    if (revision != projectMutationRevision.get()) return@withContext
+                    metadata = recovered
                     Toast.makeText(context, failureMessage, Toast.LENGTH_SHORT).show()
                 }
             }

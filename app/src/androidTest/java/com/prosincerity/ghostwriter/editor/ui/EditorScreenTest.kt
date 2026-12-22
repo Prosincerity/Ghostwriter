@@ -385,6 +385,13 @@ class EditorScreenTest {
             kotlinx.coroutines.runBlocking { EditorSaveQueue.process.awaitIdle() }
             assertEquals(null, ProjectStorage.loadMetadata(project, title).bpm)
             assertEquals("keep", File(project, "project.json/keep").readText())
+
+            composeRule.onNodeWithContentDescription("Project Info").performClick()
+            waitUntilTextExists("BPM (optional)")
+            composeRule.waitUntil(5_000) {
+                composeRule.onAllNodesWithText("123").fetchSemanticsNodes().isEmpty()
+            }
+            composeRule.onNodeWithText("BPM (optional)").assertExists()
         } finally {
             disposeEditorAndDeleteProject(visible, project.name)
             com.prosincerity.ghostwriter.settings.Settings.setAutosaveIntervalSeconds(context, oldInterval)
