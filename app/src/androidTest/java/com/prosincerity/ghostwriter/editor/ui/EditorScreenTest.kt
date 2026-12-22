@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.prosincerity.ghostwriter.core.audio.writePcm16Wav
 import com.prosincerity.ghostwriter.projects.data.ProjectLyricsStorage
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
 import com.prosincerity.ghostwriter.editor.data.EditorSaveQueue
@@ -69,8 +70,6 @@ import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -1116,35 +1115,6 @@ class EditorScreenTest {
             if (sampleIndex % 2 == 0) 8_000 else 16_000
         }
 
-    private fun writePcm16Wav(file: File, durationMs: Int) {
-        val sampleRate = 8_000
-        val channelCount = 1
-        val bytesPerSample = 2
-        val sampleCount = (sampleRate.toLong() * durationMs / 1_000L).toInt()
-        val dataSize = (sampleCount.toLong() * channelCount * bytesPerSample).toInt()
-        val wav = ByteBuffer.allocate(WAV_HEADER_SIZE + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-
-        wav.put("RIFF".toByteArray(Charsets.US_ASCII))
-        wav.putInt(36 + dataSize)
-        wav.put("WAVE".toByteArray(Charsets.US_ASCII))
-        wav.put("fmt ".toByteArray(Charsets.US_ASCII))
-        wav.putInt(16)
-        wav.putShort(1.toShort())
-        wav.putShort(channelCount.toShort())
-        wav.putInt(sampleRate)
-        wav.putInt(sampleRate * channelCount * bytesPerSample)
-        wav.putShort((channelCount * bytesPerSample).toShort())
-        wav.putShort(16.toShort())
-        wav.put("data".toByteArray(Charsets.US_ASCII))
-        wav.putInt(dataSize)
-
-        repeat(sampleCount) { sampleIndex ->
-            val sample = if ((sampleIndex / 20) % 2 == 0) 12_000 else -12_000
-            wav.putShort(sample.toShort())
-        }
-        file.writeBytes(wav.array())
-    }
-
     private fun waitUntilTextExists(text: String) {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
@@ -1173,7 +1143,6 @@ class EditorScreenTest {
         "Test $prefix ${testName.methodName}"
 
     private companion object {
-        private const val WAV_HEADER_SIZE = 44
         private const val LONG_TEST_BEAT_DURATION_MS = 5 * 60 * 1_000
     }
 }

@@ -1,5 +1,7 @@
 package com.prosincerity.ghostwriter.player.playback
 
+import com.prosincerity.ghostwriter.core.audio.WAV_HEADER_SIZE
+import com.prosincerity.ghostwriter.core.audio.writePcm16Wav
 import com.prosincerity.ghostwriter.player.audio.PcmBeat
 import com.prosincerity.ghostwriter.player.audio.PcmBeatDecoder
 import com.prosincerity.ghostwriter.player.audio.PcmSources
@@ -24,8 +26,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -763,49 +763,12 @@ class BeatPlayerInstrumentedTest {
         if (!condition()) fail(message)
     }
 
-    private fun createPcm16Wav(fileName: String, durationMs: Int, extraFrames: Int = 0): File {
-        val sampleRate = 8_000
-        val channelCount = 1
-        val bytesPerSample = 2
-        val sampleCount = (sampleRate.toLong() * durationMs / 1_000).toInt() + extraFrames
-        val dataSize = sampleCount * channelCount * bytesPerSample
-        val wav = ByteBuffer.allocate(WAV_HEADER_SIZE + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-
-        wav.put("RIFF".toByteArray(Charsets.US_ASCII))
-        wav.putInt(36 + dataSize)
-        wav.put("WAVE".toByteArray(Charsets.US_ASCII))
-        wav.put("fmt ".toByteArray(Charsets.US_ASCII))
-        wav.putInt(16)
-        wav.putShort(1.toShort())
-        wav.putShort(channelCount.toShort())
-        wav.putInt(sampleRate)
-        wav.putInt(sampleRate * channelCount * bytesPerSample)
-        wav.putShort((channelCount * bytesPerSample).toShort())
-        wav.putShort(16.toShort())
-        wav.put("data".toByteArray(Charsets.US_ASCII))
-        wav.putInt(dataSize)
-
-        // Repeat one period in bulk to avoid millions of instrumented sample writes.
-        val periodSamples = minOf(sampleCount, 40)
-        repeat(periodSamples) { sampleIndex ->
-            val sample = if ((sampleIndex / 20) % 2 == 0) 12_000 else -12_000
-            wav.putShort(sample.toShort())
-        }
-        val bytes = wav.array()
-        var filledBytes = periodSamples * bytesPerSample
-        while (filledBytes < dataSize) {
-            val copySize = minOf(filledBytes, dataSize - filledBytes)
-            bytes.copyInto(bytes, WAV_HEADER_SIZE + filledBytes, WAV_HEADER_SIZE, WAV_HEADER_SIZE + copySize)
-            filledBytes += copySize
-        }
-
-        return generatedFile(fileName).apply { writeBytes(bytes) }
-    }
+    private fun createPcm16Wav(fileName: String, durationMs: Int, extraFrames: Int = 0): File =
+        writePcm16Wav(generatedFile(fileName), durationMs, extraFrames)
 
     private fun generatedFile(fileName: String): File = File(folder.root, fileName)
 
     private companion object {
-        private const val WAV_HEADER_SIZE = 44
         private const val SEEK_TOLERANCE_MS = 250
     }
 }

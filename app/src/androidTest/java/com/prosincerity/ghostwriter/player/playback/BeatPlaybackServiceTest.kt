@@ -17,6 +17,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.prosincerity.ghostwriter.core.audio.writePcm16Wav
 import com.prosincerity.ghostwriter.MainActivity
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRole
 import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
@@ -26,8 +27,6 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 @RunWith(AndroidJUnit4::class)
 class BeatPlaybackServiceTest {
@@ -509,7 +508,7 @@ class BeatPlaybackServiceTest {
             }
         }
         try {
-            writeWav(file)
+            writePcm16Wav(file, durationMs = 30_000, amplitude = 1_000)
             onMain {
                 bound = context.bindService(Intent(context, BeatPlaybackService::class.java),
                     connection, Context.BIND_AUTO_CREATE)
@@ -541,15 +540,5 @@ class BeatPlaybackServiceTest {
         } catch (timeout: ComposeTimeoutException) {
             throw AssertionError(message(), timeout)
         }
-    }
-
-    private fun writeWav(file: File) {
-        val dataSize = 8_000 * 2 * 30
-        val bytes = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-        bytes.put("RIFF".toByteArray()).putInt(36 + dataSize).put("WAVEfmt ".toByteArray())
-        bytes.putInt(16).putShort(1).putShort(1).putInt(8_000).putInt(16_000)
-        bytes.putShort(2).putShort(16).put("data".toByteArray()).putInt(dataSize)
-        repeat(dataSize / 2) { bytes.putShort(if (it % 40 < 20) 1_000 else -1_000) }
-        file.writeBytes(bytes.array())
     }
 }

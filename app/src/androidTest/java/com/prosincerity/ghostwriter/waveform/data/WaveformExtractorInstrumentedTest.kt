@@ -11,9 +11,9 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import com.prosincerity.ghostwriter.core.audio.writePcm16Wav
 import java.io.File
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CancellationException
 
 @RunWith(AndroidJUnit4::class)
@@ -226,35 +226,8 @@ class WaveformExtractorInstrumentedTest {
         }
     }
 
-    private fun createPcm16Wav(fileName: String, durationMs: Int): File {
-        val sampleRate = 8_000
-        val channelCount = 1
-        val bytesPerSample = 2
-        val sampleCount = sampleRate * durationMs / 1_000
-        val dataSize = sampleCount * channelCount * bytesPerSample
-        val wav = ByteBuffer.allocate(44 + dataSize).order(ByteOrder.LITTLE_ENDIAN)
-
-        wav.put("RIFF".toByteArray(Charsets.US_ASCII))
-        wav.putInt(36 + dataSize)
-        wav.put("WAVE".toByteArray(Charsets.US_ASCII))
-        wav.put("fmt ".toByteArray(Charsets.US_ASCII))
-        wav.putInt(16)
-        wav.putShort(1.toShort()) // PCM
-        wav.putShort(channelCount.toShort())
-        wav.putInt(sampleRate)
-        wav.putInt(sampleRate * channelCount * bytesPerSample)
-        wav.putShort((channelCount * bytesPerSample).toShort())
-        wav.putShort(16.toShort())
-        wav.put("data".toByteArray(Charsets.US_ASCII))
-        wav.putInt(dataSize)
-
-        repeat(sampleCount) { sampleIndex ->
-            val sample = if ((sampleIndex / 20) % 2 == 0) 12_000 else -12_000
-            wav.putShort(sample.toShort())
-        }
-
-        return generatedFile(fileName).apply { writeBytes(wav.array()) }
-    }
+    private fun createPcm16Wav(fileName: String, durationMs: Int): File =
+        writePcm16Wav(generatedFile(fileName), durationMs)
 
     private fun generatedFile(fileName: String): File = File(folder.root, fileName)
 }
