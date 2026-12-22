@@ -240,5 +240,7 @@ Search and installation run off the UI thread. Input changes cancel obsolete
 searches and clear stale results and errors. Cancellation is cooperative between
 rows and scans; it cannot interrupt a SQLite call or native conversion in progress.
 
-Follow [Releasing](RELEASING.md#runtime-checks) for full-data checks and benchmarks.
+Use the [dictionary probe](TESTING.md#targeted-dictionary-probe) for checks
+and benchmarks on installed data. See [device checks](RELEASING.md#device-checks)
+before release.
 [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) defines attribution and data terms.
