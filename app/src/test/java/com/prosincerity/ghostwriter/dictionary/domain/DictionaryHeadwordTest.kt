@@ -2,6 +2,7 @@ package com.prosincerity.ghostwriter.dictionary.domain
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +14,14 @@ class DictionaryHeadwordTest {
         assertEquals("CO2", DictionaryHeadword.normalize("CO₂"))
         assertEquals("software", DictionaryHeadword.normalize("soft\u00adware"))
         assertEquals("", DictionaryHeadword.normalize("\u00ad"))
+    }
+
+    @Test
+    fun lookupChecksEligibilityBeforeAndAfterCaseConversion() {
+        assertNull(DictionaryHeadword.normalizedEligible("I", "tr"))
+        assertNull(DictionaryHeadword.normalizedEligible("İZ", "en"))
+        assertEquals("iz", DictionaryHeadword.normalizedEligible("İZ", "tr"))
+        assertEquals("ab", DictionaryHeadword.normalizedEligible("A\u00adB", "en"))
     }
 
     @Test

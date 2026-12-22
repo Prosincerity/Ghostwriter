@@ -48,17 +48,16 @@ internal class DictionarySearch(
     ): DictionarySearchResult = withContext(Dispatchers.IO) {
         require(page >= 0)
         require(language in data.languages)
-        val normalized = DictionaryHeadword.lookupSpelling(word.trim(), language)
-        if (normalized.isEmpty()) return@withContext DictionarySearchResult(null, emptyList())
+        val headword = DictionaryHeadword.normalize(word.trim())
+        if (headword.isEmpty()) return@withContext DictionarySearchResult(null, emptyList())
         val firstIndex = page.toLong() * PAGE_SIZE
         require(firstIndex < Int.MAX_VALUE - PAGE_SIZE)
         if (mode == DictionarySearchMode.DOUBLE_RHYME) {
             require(language == "de") { "Double rhyme currently supports German" }
-            return@withContext doubleRhymes.search(normalized, page)
+            return@withContext doubleRhymes.search(DictionaryHeadword.lowercaseForLookup(headword, language), page)
         }
-        if (DictionaryHeadword.normalizedEligible(word.trim(), language) == null) {
-            return@withContext DictionarySearchResult(null, emptyList())
-        }
+        val normalized = DictionaryHeadword.eligibleSpelling(headword, language)
+            ?: return@withContext DictionarySearchResult(null, emptyList())
         val nextPageIndex = (firstIndex + PAGE_SIZE).toInt()
         val pronunciation = data.lookup(normalized, language, generateIfMissing = mode == DictionarySearchMode.RHYME)
         val queryKeys = pronunciation?.let { result ->

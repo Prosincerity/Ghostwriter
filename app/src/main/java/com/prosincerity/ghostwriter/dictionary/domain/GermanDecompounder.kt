@@ -35,30 +35,27 @@ internal class GermanDecompounder(
         return split(word, false) ?: listOf(Part(word, key(word)))
     }
 
-    // Atom/stem callers already pass lowercase NFC text from the normalized input.
-    private fun known(word: String): Boolean = contains(word)
-
     private fun atom(text: String, modifier: Boolean): Part? {
         val normalized = text.lowercase(Locale.GERMAN)
         // Keep the linking material on the modifier, while retaining its dictionary lemma.
         for (link in if (modifier) LINKS else emptyList()) {
             val base = normalized.removeSuffix(link)
-            if (base.length >= 2 && base != normalized && known(base)) return Part(text, base, link)
+            if (base.length >= 2 && base != normalized && contains(base)) return Part(text, base, link)
         }
-        if (known(normalized)) return Part(text, normalized)
+        if (contains(normalized)) return Part(text, normalized)
         // A bound compound lexeme is licensed by its independently attested source verb.
-        if (BOUND_HEADS[normalized]?.let(::known) == true) return Part(text, normalized)
+        if (BOUND_HEADS[normalized]?.let(contains) == true) return Part(text, normalized)
         // A modifier can lose the final -e of its lemma, as in Schule → Schulfest.
-        if (modifier && normalized.length >= 3 && known(normalized + "e")) return Part(text, normalized + "e")
+        if (modifier && normalized.length >= 3 && contains(normalized + "e")) return Part(text, normalized + "e")
         return null
     }
 
     private fun isDerivation(word: String): Boolean {
-        if (!known(word)) return false
+        if (!contains(word)) return false
         for (suffix in DERIVATIONAL_SUFFIXES) {
             if (!word.endsWith(suffix)) continue
             val stem = word.removeSuffix(suffix)
-            if (stem.length < 3 || stemForms(stem).none(::known)) continue
+            if (stem.length < 3 || stemForms(stem).none(contains)) continue
             // Schaft is also a noun: an independently stressed head licenses Gewehr|schaft.
             val headRimes = pronunciations(suffix).mapNotNull { keys ->
                 IpaSearchKeys.rimeTokens(keys, "de")

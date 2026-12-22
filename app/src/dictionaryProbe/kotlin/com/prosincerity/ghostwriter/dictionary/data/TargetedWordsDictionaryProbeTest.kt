@@ -49,10 +49,10 @@ class TargetedWordsDictionaryProbeTest {
         }
         val scanAll = mode == DictionarySearchMode.DOUBLE_RHYME && arguments.getString("all") == "true"
 
-        fun spelling(value: String): String = DictionaryHeadword.lookupSpelling(
-            if (mode == DictionarySearchMode.DOUBLE_RHYME) value.replace(" + ", " ") else value,
-            language,
-        )
+        fun spelling(value: String): String {
+            val text = if (mode == DictionarySearchMode.DOUBLE_RHYME) value.replace(" + ", " ") else value
+            return DictionaryHeadword.lowercaseForLookup(DictionaryHeadword.normalize(text), language)
+        }
         fun spellings(value: String): Set<String> = value.split('+').filter { it.isNotBlank() }
             .mapTo(linkedSetOf()) { spelling(it.trim()) }
 

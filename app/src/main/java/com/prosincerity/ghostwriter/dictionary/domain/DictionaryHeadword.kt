@@ -36,12 +36,16 @@ internal object DictionaryHeadword {
         word.isNotEmpty() && !(word.length == 1 && word[0] in LETTERS) &&
             word.all { it in LETTERS || it in DIGITS }
 
-    fun lookupSpelling(input: String, language: String): String {
-        val word = normalize(input)
-        val cased = if (language == "tr") word.replace('I', 'ı').replace('İ', 'i') else word
+    fun lowercaseForLookup(normalizedWord: String, language: String): String {
+        val cased = if (language == "tr") normalizedWord.replace('I', 'ı').replace('İ', 'i') else normalizedWord
         return Normalizer.normalize(cased.lowercase(), Normalizer.Form.NFC)
     }
 
     fun normalizedEligible(input: String, language: String): String? =
-        lookupSpelling(input, language).takeIf { eligible(normalize(input)) && eligible(it) }
+        eligibleSpelling(normalize(input), language)
+
+    fun eligibleSpelling(normalizedWord: String, language: String): String? {
+        if (!eligible(normalizedWord)) return null
+        return lowercaseForLookup(normalizedWord, language).takeIf(::eligible)
+    }
 }
