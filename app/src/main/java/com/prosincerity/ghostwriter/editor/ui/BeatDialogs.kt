@@ -57,7 +57,7 @@ internal fun LongBeatWarningDialog(
     onCancel: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = { /* Require an explicit choice. */ },
+        onDismissRequest = { /* Cancel can remove the imported beat. */ },
         title = { Text("Long audio file") },
         text = {
             Text(

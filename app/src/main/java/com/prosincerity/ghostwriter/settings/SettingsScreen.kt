@@ -64,13 +64,6 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/**
- * Autosave and lyric typography settings. Uses a plain
- * Box + DropdownMenu rather than Material3's
- * ExposedDropdownMenuBox — that API has changed shape across library
- * versions, while basic DropdownMenu has stayed stable, so this is the
- * safer bet against version drift.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(

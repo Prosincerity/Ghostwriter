@@ -14,6 +14,11 @@ This guide maps the source tree, storage contracts, and playback lifecycle.
 | [Releasing](RELEASING.md) | Binary checks and matching source distribution |
 | [Contributor instructions](../AGENTS.md) | Constraints and development workflow |
 
+## Architecture decisions
+
+- [ADR 0001 — Keep navigation and settings lightweight](adr/0001-navigation-and-settings.md)
+- [ADR 0002 — Give the playback service ownership of the beat](adr/0002-playback-ownership.md)
+
 ## Source layout
 
 The app uses Kotlin, Jetpack Compose, and Material 3 in one `app` module.

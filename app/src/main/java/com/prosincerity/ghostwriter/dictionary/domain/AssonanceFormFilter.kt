@@ -2,7 +2,7 @@ package com.prosincerity.ghostwriter.dictionary.domain
 
 import java.util.Locale
 
-/** Keeps one returned form per compatible spelling-prefix family. */
+/** Group compatible forms by spelling prefix while preserving earlier pages. */
 internal object AssonanceFormFilter {
     data class Entry(
         val word: String, val ipa: String, val keys: IpaSearchKeys.Keys? = null,
@@ -22,8 +22,7 @@ internal object AssonanceFormFilter {
             val spelling = entry.word.lowercase(locale)
             Pronounced(entry, spelling, keys.assonance, IpaSearchKeys.phonemeTokens(keys), index)
         }
-        // A spelling can only extend an existing word. Look up eligible prefixes
-        // directly, without allocating a trie node and a map for every letter.
+        // Look up returned prefixes directly to avoid allocating a trie node per letter.
         val bySpelling = pronounced.groupBy { it.spelling }
         val parents = IntArray(results.size) { it }
         val exactExtensions = IntArray(results.size)

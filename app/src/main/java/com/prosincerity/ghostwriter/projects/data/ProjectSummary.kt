@@ -3,7 +3,10 @@ package com.prosincerity.ghostwriter.projects.data
 import java.io.File
 import org.json.JSONObject
 
-/** Read-only information for project rows; waveform caches and beat files are not edits. */
+/**
+ * Use lyric and metadata timestamps for Home ordering, falling back to directory time when both
+ * are unavailable.
+ */
 internal data class ProjectSummary(
     val title: String,
     val lastEditedAt: Long,

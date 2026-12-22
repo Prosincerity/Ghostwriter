@@ -30,7 +30,7 @@ internal fun editMarkers(
     }
 }
 
-/** Preserve the existing drag no-op rule and normalize moved positions to the beat's sample rate. */
+/** Return null for a stale selection or unchanged position. Normalize moves to [sampleRate]. */
 internal fun moveMarker(
     markers: List<WaveformMarker>,
     selected: WaveformMarker,

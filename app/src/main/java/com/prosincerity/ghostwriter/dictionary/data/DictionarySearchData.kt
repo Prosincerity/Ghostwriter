@@ -5,7 +5,7 @@ import com.prosincerity.ghostwriter.dictionary.domain.IpaSearchKeys
 /** Keeps search ordering and pagination independent of Android's SQLite implementation. */
 internal interface DictionarySearchData {
     val languages: Set<String>
-    // In-memory fixtures are immutable by default.
+    // A stable key permits reuse. Return null if the current version is unknown.
     fun version(language: String): List<String>? = emptyList()
     suspend fun lookup(word: String, language: String, generateIfMissing: Boolean = false): PronunciationResult?
     suspend fun withSource(language: String, source: DictionarySource, scan: suspend (DictionarySearchRows) -> Unit)

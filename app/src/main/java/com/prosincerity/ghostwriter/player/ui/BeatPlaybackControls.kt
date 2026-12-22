@@ -111,8 +111,7 @@ private fun BeatPlaybackControlsContent(
     val loopLabel = stringResource(loopMode.labelRes)
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        // Equal compact side areas anchor Play at the center of the entire row.
-        // Keep the 32 dp mute button and 56 dp slider, giving the rest to playback.
+        // Equal side widths center Play and reserve space for both mute and volume.
         val sideWidth = (maxWidth * 0.3f).coerceIn(88.dp, 96.dp)
         val baseReassignWidth = (maxWidth * 0.2f).coerceIn(48.dp, 64.dp)
         // Enlarged text can use the spare space in the left area without moving Play.

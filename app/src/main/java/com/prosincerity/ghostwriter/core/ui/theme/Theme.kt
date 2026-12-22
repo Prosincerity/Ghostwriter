@@ -5,8 +5,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Ghostwriter deliberately keeps its studio palette in both device appearance modes.
-// Define every surface role so cards and popups never inherit light-theme defaults.
+// Keep the same dark palette in both device appearance modes.
 internal val GhostColorScheme = darkColorScheme(
     primary = GhostPrimary,
     onPrimary = GhostBackground,

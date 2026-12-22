@@ -22,8 +22,7 @@ internal class PlaybackFocusState {
 
     /** Returns whether the interrupted beat should resume. */
     fun onGain(): Boolean {
-        // A gain is useful only while waiting for an interrupted beat. In particular,
-        // it must not let a later play skip requesting focus after pause or release.
+        // Ignore late gains after pause or release so the next play must request focus again.
         if (!resumeOnFocusGain) return false
         hasFocus = true
         resumeOnFocusGain = false

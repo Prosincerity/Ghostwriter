@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 
-/** The same quiet track and round thumb for typography and playback volume. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SlimSlider(

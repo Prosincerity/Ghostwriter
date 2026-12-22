@@ -41,18 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Navigation between the app's screens is a tiny hand-rolled sealed
- * class rather than the Navigation-Compose library — the current screen count
- * doesn't justify that dependency yet. Swap it in later if the screen
- * count grows.
- *
- * Known trade-off: this navigation state is NOT saved across a
- * configuration change (e.g. rotation). To avoid needing a custom
- * Saver for it, MainActivity is instead set to handle orientation
- * changes itself in the manifest, so the Activity — and this state —
- * isn't recreated on rotation in the first place.
- */
+/** Rotation is handled in place. Recreating the activity resets navigation to Home. */
 private sealed class Screen {
     data object Home : Screen()
     data class Editor(val projectId: String) : Screen()
@@ -133,8 +122,7 @@ private fun GhostwriterApp(
         }
     }
 
-    // This effect runs after the editor's disposal save, so row dates include
-    // the last edit made before returning home.
+    // Home can read the previous edit time while the queued exit save is pending.
     LaunchedEffect(screen) {
         // Initial loading and folder connection already refresh after reconciliation.
         if (screen == Screen.Home && storageReady && !storageLoading) refreshProjects()

@@ -3,7 +3,6 @@ package com.prosincerity.ghostwriter.waveform.domain
 import com.prosincerity.ghostwriter.waveform.domain.MarkerLoopRole
 import com.prosincerity.ghostwriter.waveform.domain.WaveformMarker
 
-/** Resolve the marker selected by a pointer handler or an open edit dialog. */
 internal fun indexOfSelectedMarker(markers: List<WaveformMarker>, selected: WaveformMarker): Int {
     val sameReference = markers.indexOfFirst { it === selected }
     if (sameReference >= 0) return sameReference

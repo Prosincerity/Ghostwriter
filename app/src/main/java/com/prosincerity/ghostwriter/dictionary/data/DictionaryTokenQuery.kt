@@ -3,9 +3,9 @@ package com.prosincerity.ghostwriter.dictionary.data
 import com.prosincerity.ghostwriter.dictionary.domain.IpaKeyCodec
 
 /**
- * Follow only prefixes present in the BINARY index. Each step consumes a query sound or
- * skips notation. A finished field matches equality or the interval [key + ' ', key + '!').
- * Partial-field probes handle attached stress and eSpeak's parenthesized language switches.
+ * Walk prefixes present in the BINARY index. A complete field matches the key or the half-open
+ * range `[key + ' ', key + '!')`. Partial probes handle attached stress and eSpeak language
+ * switches.
  */
 internal class DictionaryTokenQuery(suffix: List<String>, rhyme: Boolean, singleVowelFirst: Boolean = false) {
     val arguments = arrayOf(IpaKeyCodec.serialize(suffix) + " ")

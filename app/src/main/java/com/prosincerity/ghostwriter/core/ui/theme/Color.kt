@@ -2,7 +2,6 @@ package com.prosincerity.ghostwriter.core.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// OLED-black background with warm record controls and purple secondary actions.
 val GhostBackground = Color(0xFF000000)
 val GhostSurface = Color(0xFF151518)
 val GhostText = Color(0xFFF2F2F2)

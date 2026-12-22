@@ -9,10 +9,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlin.coroutines.coroutineContext
 
-/** German two-anchor search with clean results reserving components before loose results. */
+/** German two-anchor search. Pair alternatives before reusing either input word. */
 internal class DoubleRhymeSearch(private val data: DictionarySearchData, private val pageSize: Int = 60) {
-    // Keep only the finished rows for the current search. A page never owns a
-    // cursor, a lexicon or a candidate bucket.
+    // Cache finished rows and pronunciation data without retaining cursors or candidate buckets.
     private class Selection(
         val input: String,
         val version: List<String>?,
@@ -156,8 +155,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
             val actual = compoundScores(keys, rightEntries, leftMatcher, rightMatcher)
             val first = actual?.first ?: leftScore ?: continue
             val second = actual?.second ?: rightScore ?: continue
-            // The loose phase retains only candidates eligible under the original
-            // independent-component and exact vowel-key rules.
+            // Loose compounds require an exact vowel key and independent component matches.
             val legacy = keys.assonance in exactCompoundVowels
             attested += ScoredCompound(compound,
                 first.copy(legacyDistance = leftScore?.legacyDistance.takeIf { legacy }),
@@ -253,8 +251,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
                     weakerSource(first.match.source, second.match.source), listOf(first.match.word, second.match.word)), quality)
             }
         }
-        // When the second rhyme is strong, offer different first rime patterns before
-        // repeating the same pattern with another onset or spelling.
+        // Vary first rimes before repeating them when the second rime is exact.
         val leftAlternatives = left.clean.filter { it.key != anchors[0] }
         val rightAlternatives = right.clean.filter { it.key != anchors[1] }
         val seen = mutableSetOf<List<String>>()
@@ -383,7 +380,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
         // A shorter indexed sequence can only regain a missing schwa from
         // a syllabic consonant. Skip the other rows before decoding their IPA.
         val reduced = keys.filter { "ɐ̯" !in it && !matcher.matchesIndexVowels(it) }
-            .takeIf { keys.size + it.size <= 999 }.orEmpty() // Respect SQLite's variable limit.
+            .takeIf { keys.size + it.size <= 999 }.orEmpty() // Include both IN lists in the bind limit.
         fun placeholders(count: Int) = List(count) { "?" }.joinToString(",")
         val schwaFilter = if (reduced.isEmpty()) "" else
             "AND (assonance_reversed NOT IN (${placeholders(reduced.size)}) OR instr(ipa_reversed, '̩') > 0) "
@@ -394,8 +391,7 @@ internal class DoubleRhymeSearch(private val data: DictionarySearchData, private
         for (source in DictionarySource.entries) {
             data.withSource("de", source) { rows ->
                 coroutineContext.ensureActive()
-                // This mode consumes the entire bucket. One covering-index cursor avoids
-                // sorting and revisiting the bucket for each 200-row OFFSET page.
+                // Stream the full vowel bucket once to avoid repeated OFFSET scans.
                 rows.read(sql, arguments) { word, candidate, candidateKeys ->
                     val normalized = DoubleRhymePhonetics.normalized(candidateKeys)
                     if (matcher.matchesVowels(normalized)) {

@@ -9,8 +9,8 @@ import java.io.IOException
 internal data class ImportedProjectBeat(val file: File, val metadata: ProjectMetadata)
 
 /**
- * Import before saving the shared folder, then return its latest metadata.
- * The caller owns background dispatch, serialization, and the document stream.
+ * Publish metadata after local assignment. A shared save failure leaves the local beat in place.
+ * The caller owns IO dispatch, serialization and the input stream.
  */
 internal fun importProjectBeat(
     projectDir: File,

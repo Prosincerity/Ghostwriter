@@ -60,15 +60,14 @@ internal object DoubleRhymePhonetics {
     /** 0: exact rime, 1: voicing difference, 2: vowel match, null: no match. */
     fun distance(input: List<String>, candidate: String): Int? = Matcher(input).distance(candidate)
 
-    /** Compile query pronunciations once and analyse each distinct candidate IPA once per anchor. */
+    /** [cost] ranks rimes. [legacyDistance] ranks matches with identical vowel keys. */
     data class Score(val cost: Int, val legacyDistance: Int?, val onsetCost: Int, val allowsVariation: Boolean) {
         val strong get() = cost <= 1
         val close get() = cost <= 3
     }
 
     fun clean(left: Score, right: Score): Boolean =
-        // A strong finish allows a substitution (4) plus an insertion (3)
-        // when the first word has sufficient matching sounds at the end.
+        // A strong finish can offset a substitution (4) and an insertion (3) on the first anchor.
         (left.close && right.close) || (right.strong && left.allowsVariation && left.cost <= 7)
 
     class Matcher(

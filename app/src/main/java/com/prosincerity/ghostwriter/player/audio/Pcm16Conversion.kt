@@ -5,12 +5,11 @@ import com.prosincerity.ghostwriter.waveform.domain.PcmFormat
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** PCM conversion and frame arithmetic without codec calls or file I/O. */
 internal class Pcm16Conversion {
     var data = ByteArray(0)
         private set
 
-    /** Returns the valid byte count in [data]. Each decoder owns one converter. */
+    /** Returns the valid byte count in [data]. The next conversion can overwrite these bytes. */
     fun convertBuffer(
         decoded: ByteBuffer,
         offset: Int,
@@ -32,8 +31,7 @@ internal class Pcm16Conversion {
         // Keep decoder sample order; timestamps only remove negative preroll.
         val byteCount = buffer.remaining() / bytesPerSample * 2
         if (data.size < byteCount) data = ByteArray(byteCount)
-        // PCM16 is already in the signed little-endian output format. Copy it
-        // in bulk while keeping the same offset, preroll and whole-sample bounds.
+        // The PCM16 bulk copy skips preroll and drops incomplete samples.
         if (format.encoding == PcmEncoding.PCM_16BIT) {
             buffer.get(data, 0, byteCount)
             return byteCount
@@ -57,8 +55,8 @@ internal class Pcm16Conversion {
         }
 
         private fun nearestFrame(timeUs: Long, sampleRate: Int): Long {
-            // Container/codec times lose sub-microsecond precision. Truncating again
-            // loses one frame at both the duration and the negative preroll boundary.
+            // Round to the nearest frame. Truncating microsecond timestamps again can lose a frame
+            // at duration and preroll boundaries.
             val remainder = timeUs % 1_000_000L * sampleRate
             val rounding = if (remainder < 0) -500_000L else 500_000L
             return timeUs / 1_000_000L * sampleRate + (remainder + rounding) / 1_000_000L

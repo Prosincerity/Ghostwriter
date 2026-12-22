@@ -28,6 +28,6 @@ internal sealed interface DictionaryDownloadState {
     fun fail(message: String?): DictionaryDownloadState =
         if (this is Downloading) Failed(key, message ?: "unknown error") else this
 
-    /** Success and cancellation clear progress; failure remains visible until retry. */
+    /** Finishing clears active progress and preserves any failure. */
     fun finish(): DictionaryDownloadState = if (this is Downloading) Idle else this
 }

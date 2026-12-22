@@ -68,10 +68,8 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
- * Canvas waveform with parent-owned viewport state. The parent owns persistence
- * and playback: [onSeekFinished] commits a seek after a tap or slider-style
- * drag, while marker callbacks describe user intent without touching project
- * data.
+ * The parent owns viewport state, playback and persistence. [onSeekFinished] receives taps and
+ * scrub updates during a drag.
  */
 @Composable
 fun WaveformView(
@@ -159,10 +157,8 @@ fun WaveformView(
                             currentViewport.zoom == WaveformViewport.MIN_ZOOM &&
                             kotlin.math.abs(zoom - 1f) < 0.01f
                         ) {
-                            // At the full-beat view, a one-finger drag keeps
-                            // the old seek-slider feel instead of panning.
-                            // The detector reports the previous centroid; pan
-                            // takes us to the current finger/playhead position.
+                            // At minimum zoom, drag to seek. Pan advances the previous centroid to
+                            // the current finger position.
                             val fromMs = seekAt(centroid.x)
                             val toMs = seekAt(centroid.x + pan.x)
                             if (crossesWaveformMarker(fromMs, toMs, latestMarkers.value)) {
@@ -205,8 +201,7 @@ fun WaveformView(
                         val positionMs = if (marker === draggedMarker) pendingMarkerPositionMs else marker.positionMs
                         geometry.positionToX(positionMs, durationMs)
                     }
-                    // Match drawText's original available-space wrapping, including
-                    // labels moving near the right edge during a drag preview.
+                    // Wrap labels to the space remaining at their preview position during a drag.
                     val drawingLabels = markerLabels.mapIndexed { index, label ->
                         val x = drawingMarkerXs[index]
                         if (x < markerMinX || x > size.width) return@mapIndexed null
@@ -276,8 +271,7 @@ fun WaveformView(
             },
         )
 
-        // Each marker gets a transparent hit target. This keeps its gestures
-        // separate from the waveform's seek and pan gestures underneath.
+        // Separate hit targets keep marker gestures independent of waveform gestures.
         val markerXs = remember(markers, viewport, durationMs, viewportWidthPx) {
             markers.map { viewport.positionToX(it.positionMs, durationMs, viewportWidthPx) }
         }

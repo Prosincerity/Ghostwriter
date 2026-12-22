@@ -24,7 +24,10 @@ object ProjectStorage {
     fun rootDir(context: Context): File =
         File(context.getExternalFilesDir(null), PROJECT_DIRECTORY).apply { mkdirs() }
 
-    /** UUIDs are path components; legacy title callers resolve through metadata. */
+    /**
+     * Resolve an existing UUID directory. Legacy title lookups create a project if no matching
+     * title exists.
+     */
     @Synchronized
     fun projectDir(context: Context, projectId: String): File {
         val root = rootDir(context)
@@ -126,12 +129,13 @@ object ProjectStorage {
     }
 
     /**
-     * Most recent readable manual save or autosave, falling back through the backup ring.
-     * @throws IOException if listing fails or no existing snapshot is readable.
+     * Return the newest readable snapshot, including intentional empty drafts, or an empty string
+     * when no snapshots exist.
+     * @throws IOException if listing fails or all existing snapshots are unreadable.
      */
     fun loadLatest(projectDir: File): String = ProjectLyricsStorage.loadLatest(projectDir)
 
-    /** Saves a fixed-name manual snapshot and updates the autosave ring. */
+    /** A failed autosave can return false after the manual snapshot has been written. */
     @Synchronized
     fun saveManual(projectDir: File, title: String, content: String, keepCount: Int): Boolean =
         ProjectLyricsStorage.saveManual(
@@ -187,14 +191,12 @@ object ProjectStorage {
     fun waveformCacheDirectory(context: Context, projectDir: File): File =
         File(context.cacheDir, "waveforms/${projectDir.name}").apply { mkdirs() }
 
-    /** Project-local waveform cache for the currently assigned beat. */
     fun waveformCacheFile(projectDir: File): File =
         WaveformCache.file(projectDir)
 
     /**
-     * Returns a cached waveform with exactly [targetSampleCount] samples, or
-     * null when no compatible, readable cache is present. Empty extraction
-     * results are failures and are never treated as a valid cache.
+     * Look up [targetSampleCount] peaks in the supplied cache directory. Return null if the file
+     * is missing, incompatible or unreadable.
      */
     fun loadCachedWaveform(projectDir: File, targetSampleCount: Int): IntArray? =
         WaveformCache.load(projectDir, targetSampleCount)
@@ -206,14 +208,14 @@ object ProjectStorage {
         amplitudes: IntArray,
     ): Boolean = WaveformCache.save(projectDir, targetSampleCount, amplitudes)
 
-    /** Deletes the cache so the next request decodes the currently assigned beat again. */
+    /** Return false if an existing cache file could not be deleted. */
     @Synchronized
     internal fun invalidateWaveformCache(projectDir: File): Boolean =
         WaveformCache.invalidate(projectDir)
 
     /**
-     * Loads a compatible cache when possible; otherwise decodes [beatFile]
-     * and stores the result for the next editor open. Call from Dispatchers.IO.
+     * Read cached peaks or decode [beatFile] off the main thread. A cache write failure or
+     * concurrent beat change does not discard the decoded result.
      */
     fun loadOrExtractWaveform(
         projectDir: File,
@@ -252,9 +254,8 @@ object ProjectStorage {
         throwIfWaveformCancelled(shouldCancel)
         loadCachedWaveform(waveformDirectory, targetSampleCount)?.let { return it }
 
-        // Decoding can take tens of seconds on some devices. Do not hold the
-        // ProjectStorage monitor while it runs: lyrics and metadata use that
-        // monitor for short atomic writes and must remain responsive.
+        // Decode outside the storage monitor so saves can proceed. Check the revision before
+        // caching.
         val amplitudes = extract(beatFile, targetSampleCount)
         throwIfWaveformCancelled(shouldCancel)
         if (amplitudes.size == targetSampleCount) {
@@ -311,13 +312,10 @@ object ProjectStorage {
             StagedFileWriter.writeText(file, updated.toJsonObject().toString(2))
         }.isSuccess
 
-    // --- Project beat storage helpers ---
-
     val SUPPORTED_AUDIO_EXTENSIONS: Set<String> = setOf("mp3", "wav", "ogg", "flac", "m4a", "aac")
 
     /**
-     * Resolves the assigned beat file for [projectDir].
-     * Looks up metadata first, then falls back to any existing `beat.*` file.
+     * Prefer a supported project file named by metadata. Fall back to a supported `beat.*` file.
      */
     fun getProjectBeatFile(projectDir: File, metadata: ProjectMetadata? = null): File? {
         val meta = metadata ?: loadMetadata(projectDir, projectDir.name)
@@ -328,14 +326,12 @@ object ProjectStorage {
                 return file
             }
         }
-        // Fallback: check if a beat file exists on disk
         return projectDir.listFiles { file -> file.isProjectBeatFile() }?.firstOrNull()
     }
 
     /**
-     * Assigns [sourceFile] as the beat for [projectDir].
-     * Copies the file to `projectDir/beat.<ext>`, removes any previous beat file
-     * with a different extension, and updates `project.json`.
+     * Replace the project beat with [sourceFile]. A metadata failure after replacement leaves the
+     * new audio on disk.
      */
     @Synchronized
     fun assignBeatToProject(
@@ -347,8 +343,8 @@ object ProjectStorage {
     }
 
     /**
-     * Copies a selected beat into [projectDir] via [copyAction], preserving the
-     * original name in metadata while storing the project copy as `beat.<ext>`.
+     * [copyAction] writes a nonempty staging file and must close its streams before returning. The
+     * project keeps [originalName] in metadata and stores audio as `beat.<ext>`.
      */
     @Synchronized
     fun assignBeatToProject(
@@ -385,8 +381,7 @@ object ProjectStorage {
         val updatedMeta = currentMeta.copy(
             beatFile = destFile.name,
             beatOriginalName = originalName,
-            // Marker positions belong to the old timeline. A replacement beat
-            // has a different duration/arrangement, so it starts unmarked.
+            // Marker positions belong to the previous beat's timeline.
             markers = emptyList(),
         )
         if (!saveMetadata(projectDir, updatedMeta)) {
@@ -396,15 +391,16 @@ object ProjectStorage {
         return destFile
     }
 
-    /**
-     * Unassigns and removes the beat from [projectDir], updating `project.json`.
-     */
+    /** Clear local beat metadata and markers, then attempt to delete the audio and cached peaks. */
     @Synchronized
     fun removeBeatFromProject(projectDir: File, waveformDirectory: File = projectDir) {
         removeBeatAndPersist(projectDir, waveformDirectory) { true }
     }
 
-    /** Keep audio and its timeline until both local metadata and the shared save succeed. */
+    /**
+     * Save the cleared assignment locally and in the shared folder before deleting audio. On
+     * shared save failure, attempt to restore the previous metadata.
+     */
     internal fun removeBeatAndPersist(
         projectDir: File,
         waveformDirectory: File,
@@ -422,8 +418,8 @@ object ProjectStorage {
             previous
         }
         try {
-            // Provider I/O must not hold the storage monitor: autosave acquires
-            // the persistent-storage monitor before reading project files.
+            // Release the storage monitor before provider I/O. Autosave takes the
+            // persistent-storage monitor first, then reads project files.
             if (!persistLyrics(projectDir)) throw IOException("Couldn't update the lyric folder; beat kept")
         } catch (failure: Exception) {
             try {

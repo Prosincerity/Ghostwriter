@@ -8,13 +8,6 @@ import com.prosincerity.ghostwriter.typography.toPreferenceValue
 import android.content.Context
 import androidx.core.content.edit
 
-/**
- * Thin wrapper around SharedPreferences for the app's settings.
- *
- * Deliberately not using DataStore — for these small settings,
- * plain SharedPreferences (already part of the Android framework) does
- * the job with zero new dependencies.
- */
 object Settings {
     internal const val PREFS_NAME = "ghostwriter_settings"
     private const val KEY_PERSISTENT_LYRICS_FOLDER = "persistent_lyrics_folder"
@@ -29,10 +22,9 @@ object Settings {
     const val DEFAULT_INTERVAL_SECONDS = 60
     const val DEFAULT_AUTOSAVE_COUNT = 3
 
-    /** Selectable autosave intervals, in seconds. */
     val INTERVAL_OPTIONS_SECONDS = listOf(10, 30, 60, 120, 300)
 
-    /** Selectable number of rolling autosave backups to keep. */
+    /** Supported autosave retention counts. Older projects can still contain additional slots. */
     val COUNT_OPTIONS = listOf(3, 4, 5)
 
     private fun prefs(context: Context) =

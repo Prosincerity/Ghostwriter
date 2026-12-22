@@ -24,17 +24,11 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
- * Decodes a beat with Android's built-in media stack and reduces its PCM data
- * to fixed-size peak samples suitable for drawing a waveform.
- *
- * This intentionally has no Compose dependency. Calls block until decoding
- * finishes, so invoke [extractAmplitudes] from a background dispatcher. Codec
- * callbacks only enqueue events; PCM processing and cancellation checks stay
- * on the calling thread.
+ * Run [extractAmplitudes] off the main thread. Codec callbacks enqueue events while the caller
+ * processes PCM and checks cancellation.
  */
 object WaveformExtractor {
 
-    /** Default waveform resolution: 1,000 evenly distributed amplitude peaks per beat. */
     const val DEFAULT_TARGET_SAMPLE_COUNT = 1_000
 
     private const val DEQUEUE_TIMEOUT_US = 10_000L
@@ -88,10 +82,9 @@ object WaveformExtractor {
     }
 
     /**
-     * Returns [targetSampleCount] peak amplitudes for a decodable audio file.
-     * Amplitudes range from 0 to 32,768. Invalid, unsupported, or corrupt
-     * files return an empty array. [shouldCancel] is checked throughout
-     * decoding and throws [CancellationException] without writing a cache.
+     * Return [targetSampleCount] peaks in `0..32768`, or an empty array for invalid input or
+     * decoding failure.
+     * @throws CancellationException if [shouldCancel] signals cancellation during decoding.
      */
     fun extractAmplitudes(
         file: File,
@@ -156,8 +149,7 @@ object WaveformExtractor {
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (failure: Exception) {
-                    // Retry with fresh extractor/codec instances after this scope
-                    // releases them. Unusual streams retain the original decoder.
+                    // Retry in single-packet mode with a fresh extractor and codec.
                     throw BatchDecodeException(failure)
                 }
             }

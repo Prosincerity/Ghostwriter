@@ -16,7 +16,7 @@ internal fun interface FramePositionEvents {
     fun record(outputFrame: Long, beatFrame: Long)
 }
 
-/** Primitive arithmetic, atomic loads/CAS and array copies only: no allocation, lock, I/O or decode. */
+/** The render loop must never allocate, take locks, perform I/O or decode audio. */
 internal class PcmLoopRenderer(
     private val source: PcmSource,
     private val bounds: AtomicReference<PcmLoopBounds>,
@@ -37,8 +37,8 @@ internal class PcmLoopRenderer(
     fun seek(frame: Long, continueFromCurrentPosition: Boolean = false) {
         active = bounds.get()
         position = frame.coerceIn(0, source.frames)
-        // A manual seek outside the loop plays the physical tail, then the marker loop.
-        // Decoder handoff crossfades the tail directly into the marker loop.
+        // A seek at or past the loop end plays any remaining tail once. Only a continuing handoff
+        // crossfades the tail into the loop.
         finishInitialTail = active.enabled && position >= active.end && position < source.frames
         tailJoinsLoop = continueFromCurrentPosition
         if (active.enabled && position >= active.end && !finishInitialTail) position = active.start

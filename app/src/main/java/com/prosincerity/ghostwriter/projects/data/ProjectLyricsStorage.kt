@@ -6,7 +6,6 @@ import com.prosincerity.ghostwriter.settings.Settings
 import java.io.File
 import java.io.IOException
 
-/** Manual lyric snapshots and the rolling autosave backup ring. */
 internal object ProjectLyricsStorage {
     const val MANUAL_FILE_NAME = "lyrics.txt"
     private val autosaveFileName = Regex("autosave([1-9]|10)\\.txt", RegexOption.IGNORE_CASE)
@@ -93,9 +92,8 @@ internal object ProjectLyricsStorage {
             val slots = MutableList(files.size) { if (it == 0) first else files[it].snapshot() }
             fun distinctHistory() = slots.filterNotNull().sortedByDescending { it.time }.distinct()
             if (slots.first()?.text != content) {
-                // Recovery can select any slot. Capture the newest readable
-                // history before writing over files that may contain it. Duplicate
-                // copies of one snapshot must not displace another prior draft.
+                // Capture distinct snapshots by age before overwriting any slot. Interrupted
+                // rotations can leave duplicates out of order.
                 val history = distinctHistory().take(keepCount - 1)
                 val pendingHistory = history.toMutableList()
                 // A failed current save must not overwrite any existing history.
@@ -115,9 +113,8 @@ internal object ProjectLyricsStorage {
                         pendingHistory.remove(displaced)
                         continue
                     }
-                    // An unreadable/blocked older slot must not stop the current
-                    // lyrics from reaching disk. Stage copies to preserve the
-                    // destination if a backup copy fails partway through.
+                    // Older backups are best effort. Stage each copy so a failed rotation
+                    // preserves its destination.
                     runCatching {
                         StagedFileWriter.replace(dst, "save-", "Couldn't rotate ${dst.name}") { staged ->
                             staged.writeText(previousText)

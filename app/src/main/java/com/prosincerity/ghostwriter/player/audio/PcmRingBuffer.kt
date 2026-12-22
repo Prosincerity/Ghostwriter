@@ -12,9 +12,8 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 
 /**
- * Bounded circular PCM page buffer. Only the worker seeks/reads the file. The
- * consumer claims ready slots with one CAS; it never waits for the producer.
- * Loop head/tail pages stay prefetched alongside the sequential read-ahead.
+ * Only the prefetch worker reads the file. The consumer claims ready pages with CAS and returns a
+ * short copy on a miss.
  */
 internal class PcmRingBuffer(
     private val file: File,
@@ -138,7 +137,7 @@ internal class PcmRingBuffer(
                         wanted[wantedCount++] = page
                     }
                     want(current)
-                    // The join is resident before reaching the end, including a page-straddling head.
+                    // Prioritize both sides of the join, including a loop head spanning two pages.
                     if (bounds.enabled) {
                         want(bounds.start / pageFrames)
                         want(bounds.start / pageFrames + 1)

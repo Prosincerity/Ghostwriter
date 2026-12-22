@@ -61,8 +61,7 @@ internal object SystemFontCatalog {
     }
 
     private fun languageSamples(locale: Locale): List<Int> {
-        // ICU supplies representative characters for each writing script, including
-        // all three scripts used by Japanese. No language/font filename allowlist.
+        // Use ICU sample characters for every script associated with the locale.
         val samples = mutableListOf<Int>()
         for (script in UScript.getCode(locale) ?: intArrayOf()) {
             val sample = UScript.getSampleString(script)

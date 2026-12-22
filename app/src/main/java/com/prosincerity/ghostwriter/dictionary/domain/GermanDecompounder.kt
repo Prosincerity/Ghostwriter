@@ -48,7 +48,7 @@ internal class GermanDecompounder(
         if (known(normalized)) return Part(text, normalized)
         // A bound compound lexeme is licensed by its independently attested source verb.
         if (BOUND_HEADS[normalized]?.let(::known) == true) return Part(text, normalized)
-        // Schulfest, Blumengarten: productive loss of a lemma's final -e.
+        // A modifier can lose the final -e of its lemma, as in Schule → Schulfest.
         if (modifier && normalized.length >= 3 && known(normalized + "e")) return Part(text, normalized + "e")
         return null
     }
@@ -77,7 +77,7 @@ internal class GermanDecompounder(
     companion object {
         const val MAX_LENGTH = 96
         private val LINKS = listOf("ens", "ns", "es", "en", "er", "s", "n", "e")
-        // Productive morphemes, not word exceptions. Sources and limits: DICTIONARIES.md.
+        // See documentation/DICTIONARIES.md for the derivations and their limits.
         private val DERIVATIONAL_SUFFIXES = listOf("schaft", "heit", "keit", "ung", "nis", "tum", "ling")
         private val BOUND_HEADS = mapOf("nahme" to "nehmen")
         private fun stemForms(stem: String): List<String> =

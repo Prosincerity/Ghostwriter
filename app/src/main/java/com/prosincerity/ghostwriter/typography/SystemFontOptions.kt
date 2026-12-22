@@ -23,7 +23,7 @@ internal fun systemFontOptions(fonts: Iterable<SystemFontFile>): List<LyricFont>
         .values.map { family -> family.minWith(representativeFaceOrder) }
         .sortedWith(fontFamilyOrder)
 
-/** Label a saved selection without requiring Android font discovery or filesystem access. */
+/** Use [isFileAvailable] to flag a missing font even when a family label still matches. */
 internal fun systemFontSelectionLabel(
     font: LyricFont,
     options: List<LyricFont>,

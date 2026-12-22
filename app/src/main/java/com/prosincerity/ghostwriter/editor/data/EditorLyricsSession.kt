@@ -26,8 +26,8 @@ internal class EditorLyricsSession(
     @Synchronized
     fun finish(lyrics: String, keepCount: Int): Boolean {
         if (finished) return finishResult
-        // A coroutine already dispatched to IO may resume after screen disposal.
-        // Finish under the same monitor as ongoing writes and reject later ones.
+        // A save dispatched before disposal can arrive after the final write. Reject it under the
+        // same monitor.
         finished = true
         finishResult = ProjectStorage.rotateAndSave(projectDir, lyrics, keepCount) &&
             persistLyrics(projectDir, keepCount)

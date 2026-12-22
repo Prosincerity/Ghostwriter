@@ -7,8 +7,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Metadata for a lyric project, stored in project.json.
- * Uses Android's built-in org.json library (zero external dependencies).
+ * Store marker positions as frames with a sample rate when available. Older projects can use
+ * milliseconds until the beat's timing is known.
  */
 data class ProjectMetadata(
     val title: String,
@@ -40,7 +40,7 @@ data class ProjectMetadata(
                         if (marker.frameIndex != null && marker.sampleRate != null && marker.sampleRate > 0) {
                             put("frameIndex", marker.frameIndex)
                             put("sampleRate", marker.sampleRate)
-                        } else put("positionMs", marker.positionMs) // Legacy metadata until a beat is opened.
+                        } else put("positionMs", marker.positionMs)
                         put("loopRole", marker.loopRole.jsonValue)
                     })
                 }

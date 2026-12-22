@@ -288,8 +288,7 @@ class BeatPlaybackService : Service() {
                 stopForeground(STOP_FOREGROUND_DETACH)
                 foreground = false
             }
-            // Seek completion and transport actions can arrive in bursts. Media notifications
-            // are exempt from notification permission, but still subject to update rate limits.
+            // Coalesce seek and transport callbacks to respect notification rate limits.
             notificationUpdates.request()
         }
     }
@@ -343,8 +342,7 @@ class BeatPlaybackService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Dismissing the app from Recents is an explicit exit. Release now,
-        // even if the editor has not finished unbinding from the service yet.
+        // Recents dismissal ends playback even if the editor is still bound.
         clearNotification()
         focus.onPauseRequested()
         player.release()

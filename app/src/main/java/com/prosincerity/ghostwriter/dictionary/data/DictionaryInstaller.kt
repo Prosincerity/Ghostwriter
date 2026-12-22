@@ -50,7 +50,7 @@ internal class DictionaryRelease private constructor(
         internal fun parse(json: JSONObject): DictionaryRelease {
             val tag = json.getString("tag")
             require(tag.matches(Regex("[A-Za-z0-9._-]+")))
-            // Fallback discovery skips hidden directories; dot components also escape the version directory.
+            // Hidden versions evade discovery. Dot segments can also change the target directory.
             require(!tag.startsWith(".")) { "Release tag must name a visible version directory" }
             val source = json.getJSONObject("languages")
             val languages = listOf("en", "de", "tr").associateWith { code ->

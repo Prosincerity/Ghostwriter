@@ -13,7 +13,6 @@ internal sealed interface BeatPanelState {
     data object Waveform : BeatPanelState
 }
 
-/** Resolve transient flags at the UI boundary before rendering a single state. */
 internal fun resolveBeatPanelState(
     hasPlayer: Boolean,
     isBeatReady: Boolean,

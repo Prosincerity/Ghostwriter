@@ -87,15 +87,13 @@ internal class DictionarySearch(
             return filtered
         }
         fun enough(): Boolean {
-            // Only assonance needs to freeze earlier choices at each scan boundary.
-            // Other filters can only remove matches, so defer them until a page could be full.
+            // Only assonance needs interim choices. Other filters can only reduce the match count.
             if (mode != DictionarySearchMode.ASSONANCE && matches.size <= nextPageIndex) return false
             if (filteredCount == matches.size) return filtered.size > nextPageIndex
             val visible = visibleMatches()
             if (mode == DictionarySearchMode.ASSONANCE) {
-                // Finalize full pages at the same scan checkpoints on every request.
-                // A later family member must not replace an already paged form and
-                // shift the offsets used by following pages. Keep one lookahead match.
+                // Freeze full pages at deterministic checkpoints so later inflections cannot shift
+                // page offsets. Reserve one match for lookahead.
                 val fullPages = (visible.size - 1).coerceAtLeast(0) / PAGE_SIZE
                 for (index in 0 until fullPages * PAGE_SIZE) {
                     earlierPageWords += visible[index].word
@@ -316,9 +314,8 @@ internal class DictionarySearch(
     ) {
         var offset = 0
         while (!enough()) {
-            // Avoid rerunning the sorted token query at checkpoints where even
-            // accepting every row cannot fill the page plus lookahead. Assonance
-            // retains every checkpoint because it freezes earlier form choices.
+            // Batch scans that cannot yet fill the page plus lookahead. Assonance needs every
+            // checkpoint to freeze earlier forms.
             val remaining = nextPageIndex?.let { (it - matches.size).coerceAtLeast(0) } ?: 0
             val batches = (remaining / SCAN_LIMIT + 1).coerceAtMost(MAX_TOKEN_BATCHES)
             val limit = batches * SCAN_LIMIT

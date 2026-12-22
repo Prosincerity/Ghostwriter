@@ -149,7 +149,7 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
             val _ = runCatching { DocumentsContract.deleteDocument(resolver, uri) }
             throw failure
         }
-        // KeepCount includes this new durable snapshot. Never prune before verification.
+        // Verify the new snapshot before pruning. It counts toward the retention limit.
         rememberSave(project, snapshot)
         prune(previous, keepCount - 1)
     }
@@ -228,9 +228,8 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
                 val manual = File(project, ProjectLyricsStorage.MANUAL_FILE_NAME)
                 restoreLyrics(manual, latest.lyrics, latest.savedAt)
                 StagedFileWriter.writeText(ProjectStorage.metadataFile(project), restoredMetadata)
-                // App-backup restores can reset local file ages. Keep extra backups
-                // and legacy title snapshots, but rank them behind the verified set.
-                // Only change their ages after the restored lyrics are safely written.
+                // Backup restore can reset file ages. Rank extra backups and legacy lyrics behind
+                // the verified set only after the restored lyrics are safely written.
                 val restoredNames = restoredSnapshots.indices.map { "autosave${it + 1}.txt" }.toSet() + manual.name
                 project.listFiles { file ->
                     file.isFile && file.extension.equals("txt", ignoreCase = true) && file.name !in restoredNames

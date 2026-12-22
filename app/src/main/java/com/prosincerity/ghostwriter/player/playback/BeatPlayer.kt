@@ -29,18 +29,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
-/**
- * Service-owned beat playback using MediaPlayer and smooth PCM marker loops.
- *
- * Design decisions:
- * - Zero external dependencies: uses only AOSP media APIs.
- * - Production playback is owned by BeatPlaybackService, independently of screens.
- * - Looping defaults to ON: rap songwriters almost always want their
- *   instrumental to loop continuously while writing verses.
- * - State is exposed through properties; loop state is observable by Compose
- *   so external media controls and the editor share the same setting.
- *   Playback changes also notify the owning service to update its media session.
- */
+/** [BeatPlaybackService] owns the player. Editor and media controls share one loop mode. */
 class BeatPlayer(
     private val context: Context? = null,
     private val beforePlay: () -> Boolean = { true },
@@ -77,12 +66,11 @@ class BeatPlayer(
     var sampleRate: Int by mutableIntStateOf(0)
         private set
 
-    /** Reattaching an editor must not restart the current beat. */
+    /** Reuse the current beat on reattachment. Superseded preparations cannot attach. */
     suspend fun ensureLoaded(beatFile: File): Boolean = withContext(Dispatchers.Main.immediate) {
         if (prepared && loadedFile == beatFile) return@withContext true
         release()
-        // Only publish a prepared player. Transport commands and service callbacks
-        // must never operate on a MediaPlayer in its transient Preparing state.
+        // Keep the candidate private until preparation succeeds and this request is still current.
         val ready = CompletableDeferred<Boolean>()
         preparation = ready
         var candidate: MediaPlayer? = null
@@ -123,10 +111,9 @@ class BeatPlayer(
     /** True if a beat file is loaded and [MediaPlayer] is prepared. */
     val isReady: Boolean get() = prepared
 
-    /** True if the player is currently playing audio. */
     val isPlaying: Boolean get() = smoothPlayback?.isPlaying ?: (player?.isPlaying == true)
 
-    /** Whole-beat looping is the default; valid markers prepare PCM in any mode. */
+    /** Whole-beat looping is the default across the editor and media controls. */
     private var selectedLoopMode: BeatLoopMode by mutableStateOf(BeatLoopMode.WHOLE_BEAT)
     val loopMode: BeatLoopMode get() = selectedLoopMode
 
@@ -136,18 +123,12 @@ class BeatPlayer(
     val volume: Float get() = volumeState.level
     private var volumeState = PlaybackVolume()
 
-    /**
-     * Current playback position in milliseconds.
-     * Returns 0 when not prepared.
-     */
+    /** Position in milliseconds, or zero before preparation. */
     val currentPositionMs: Int
         get() = if (!prepared) 0 else
             smoothPlayback?.currentPositionMs ?: (player?.currentPosition ?: 0)
 
-    /**
-     * Total beat duration in milliseconds.
-     * Returns 0 when not prepared.
-     */
+    /** Duration in milliseconds, zero before preparation or negative if unknown. */
     val durationMs: Int
         get() = when {
             !prepared -> 0
@@ -156,11 +137,8 @@ class BeatPlayer(
         }
 
     /**
-     * Loads [beatFile] and prepares the player for playback.
-     * Releases any previously loaded beat before loading the new one.
-     * Playback does NOT start automatically after loading.
-     *
-     * @return true if the file was loaded successfully, false on error.
+     * Synchronously replace the current beat without starting playback. A failed load returns
+     * false and leaves the player unprepared.
      */
     fun load(beatFile: File): Boolean {
         release()
@@ -209,7 +187,7 @@ class BeatPlayer(
         onStateChanged()
     }
 
-    /** Starts or resumes playback. No-op if not prepared. */
+    /** Start prepared audio only if the `beforePlay` callback grants the request. */
     fun play() {
         if (!prepared || isPlaying || !beforePlay()) return
         // An explicit play retries preparation after a transient decoder/storage failure.
@@ -222,7 +200,7 @@ class BeatPlayer(
         onStateChanged()
     }
 
-    /** Pauses playback. No-op if not playing. */
+    /** Notify the owner even when paused so a user pause can cancel resumption on focus gain. */
     fun pause() {
         onPauseRequested()
         if (pendingPlayback != null) completeHandoff(playing = false)
@@ -232,14 +210,13 @@ class BeatPlayer(
         onStateChanged()
     }
 
-    /** Toggles between play and pause. */
     fun togglePlayPause() {
         if (isPlaying) pause() else play()
     }
 
     /**
-     * Seeks to [positionMs] milliseconds.
-     * Clamps the value to the valid range [0, durationMs].
+     * Ignore seeks before preparation. Otherwise clamp [positionMs] to `0..durationMs`.
+     * @throws IllegalArgumentException if the prepared player reports a negative duration.
      */
     fun seekTo(positionMs: Int) {
         if (!prepared) return
@@ -303,10 +280,7 @@ class BeatPlayer(
         updateLoopWakeLock()
     }
 
-    /**
-     * Sets playback volume. Values outside the valid [0f, 1f] range are
-     * clamped before being applied to both channels of the active player.
-     */
+    /** Clamp volume to `0f..1f`. Ignore NaN and preserve the last audible level for unmuting. */
     fun setVolume(volume: Float) {
         if (volume.isNaN()) return
         volumeState = volumeState.withLevel(volume)
@@ -351,7 +325,7 @@ class BeatPlayer(
         }
     }
 
-    /** The service-owned player keeps marker loops alive after the editor unbinds. */
+    /** Valid markers can start PCM preparation before marker mode is selected. */
     fun setMarkers(value: List<WaveformMarker>) {
         if (!prepared) return
         markers = value.toList()
@@ -538,8 +512,8 @@ class BeatPlayer(
     }
 
     /**
-     * Stops playback, cancels loop preparation and releases media resources.
-     * Called on beat/project replacement or service destruction, never screen exit.
+     * Release both playback paths and cancel preparation. Unbinding alone keeps started audio
+     * playing.
      */
     fun release() {
         // release() already stops playback; querying/stopping first can throw

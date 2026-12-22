@@ -4,9 +4,8 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CancellationException
 import kotlin.math.abs
 
-/** PCM peak accumulation without Android media types, decoding, or I/O. */
 internal object WaveformPeaks {
-    /** Reuse one PCM scratch array across all decoder output buffers. */
+    /** Reuse the PCM16 scratch array across buffers. Only the requested prefix is valid. */
     class Scratch {
         private var pcm16 = ShortArray(0)
 
@@ -17,7 +16,7 @@ internal object WaveformPeaks {
         }
     }
 
-    /** Original packet clock when the codec combines PCM into larger buffers. */
+    /** Recover the original packet clock when a codec combines PCM into larger buffers. */
     data class PacketTiming(
         val anchorUs: Long,
         val initialFrames: Int,

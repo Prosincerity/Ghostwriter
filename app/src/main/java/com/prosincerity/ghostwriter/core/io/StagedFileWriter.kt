@@ -4,7 +4,6 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 
-/** Writes a complete temporary file before replacing the current copy. */
 internal object StagedFileWriter {
     fun writeText(target: File, content: String) {
         replace(target, "save-", "Couldn't replace ${target.name}") { staged ->
@@ -21,9 +20,7 @@ internal object StagedFileWriter {
         val staged = File.createTempFile(tempFilePrefix, ".tmp", target.parentFile)
         try {
             writeStagedFile(staged)
-            // All writers (including streamed beat copies and backup rotation)
-            // must close/flush their output before returning. Sync the complete
-            // staged file before replacing the last usable copy.
+            // Writers must close their streams before returning so sync covers the entire file.
             FileOutputStream(staged, true).use { it.fd.sync() }
             if (!staged.renameTo(target)) throw IOException(replacementFailureMessage)
         } finally {

@@ -22,7 +22,10 @@ internal object PcmBeatDecoder {
         return audioTiming(source)?.first ?: 0
     }
 
-    /** Sample rate and microsecond duration from the same audio track. */
+    /**
+     * Return the first audio track's sample rate in Hz and duration in microseconds. Missing
+     * duration maps to zero. Return null if the track or rate is unavailable.
+     */
     fun audioTiming(source: File): Pair<Int, Long>? {
         val extractor = MediaExtractor()
         return try {
@@ -129,7 +132,6 @@ internal object PcmBeatDecoder {
         }
     }
 
-    /** PCM conversion and trimming are separate from Android codec calls for JVM regression tests. */
     internal fun appendDecodedBuffer(
         pcm: RandomAccessFile,
         decoded: ByteBuffer,

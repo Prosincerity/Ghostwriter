@@ -82,8 +82,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Lyric editing, project information, and beat preparation for one project.
- * Lyrics are saved manually, on the autosave tick, on activity stop, and on exit.
+ * Manual, periodic and lifecycle saves begin only after a draft loads.
+ * Activity stop queues an autosave. Disposal queues the final write, which can outlive the editor.
  */
 @Composable
 fun EditorScreen(
@@ -240,8 +240,7 @@ private fun LoadedEditor(
         failureMessage: String,
         successHaptic: HapticFeedbackType? = null,
     ) {
-        // Update Compose state immediately so a following marker operation is
-        // based on this change rather than an older metadata snapshot.
+        // Publish the edit before queuing IO so the next marker change sees the updated list.
         metadata = updatedMetadata
         if (isBeatReady) beatPlayer?.setMarkers(updatedMetadata.markers)
         val revision = projectMutationRevision.incrementAndGet()
@@ -334,9 +333,7 @@ private fun LoadedEditor(
         }
     }
 
-    // Decoding a full beat can take noticeable time, so it happens once for
-    // each assigned/reassigned beat on IO. Playback is loaded independently so
-    // waveform preparation, cancellation and retry never interrupt the beat.
+    // Load playback before preparing peaks. Cancelling a new import requests beat removal.
     LaunchedEffect(playback, beatFile, waveformRevision) {
         val currentBeat = beatFile
         if (currentBeat == null) {
@@ -487,9 +484,6 @@ private fun LoadedEditor(
         }
     }
 
-    // Background autosave loop. Settings are re-read every cycle so a
-    // change made in the Settings screen takes effect from the next tick
-    // onward (the cycle already in progress finishes on its old interval).
     LaunchedEffect(projectId) {
         var intervalSeconds = project.autosaveIntervalSeconds
         while (true) {
@@ -504,7 +498,7 @@ private fun LoadedEditor(
         }
     }
 
-    // Capture the final draft before disposal; the process queue owns its write.
+    // Capture the draft on disposal. The process queue owns the final write.
     DisposableEffect(lyricsSession) {
         onDispose {
             latestWaveformCancellation.value?.set(true)

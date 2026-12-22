@@ -15,7 +15,10 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.LockSupport
 
-/** AOSP push output with a lock-free render path and a separate disk-prefetch worker. */
+/**
+ * The output worker feeds AudioTrack. Disk-backed sources prefetch on a separate worker so the
+ * renderer never waits for file I/O.
+ */
 internal class SmoothLoopPlayback(
     private val pcm: PcmBeat,
     private val source: PcmSource,

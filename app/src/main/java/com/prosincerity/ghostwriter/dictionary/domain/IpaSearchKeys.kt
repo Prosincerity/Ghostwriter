@@ -31,7 +31,6 @@ internal object IpaSearchKeys {
     private val singleBases = candidates.mapValues { (_, inventory) ->
         inventory.filter { it.length == 1 }.toSet()
     }
-    // Restrict longest-match trials to phonemes sharing the current first character.
     private val candidatesByInitial = candidates.mapValues { (_, inventory) -> inventory.groupBy { it.first() } }
     private val baseInitials = candidatesByInitial.mapValues { (_, inventory) -> inventory.keys }
     private val allBaseInitials = baseInitials.values.flatten().toSet()
@@ -136,7 +135,10 @@ internal object IpaSearchKeys {
         return tokens.filter { isVowel(it, language) }.asReversed().joinToString(" ")
     }
 
-    /** Phonemes from the final primary-stressed vowel through the end of the word. */
+    /**
+     * Use the vowel after the last primary stress, falling back to secondary stress. Unmarked
+     * words require exactly one vowel. Return null if no anchor qualifies.
+     */
     fun rimeTokens(keys: Keys, language: String): List<String>? {
         if (language !in vowels) return null
         val tokens = keys.tokens
@@ -195,7 +197,7 @@ internal object IpaSearchKeys {
         return MatchMinimum(if (shortMonosyllable) 1 else 3, vowelCount.coerceIn(1, 2))
     }
 
-    /** Keep the existing x-2, x-4 tiers, extending tiny endings to the minimum useful overlap. */
+    /** Drop two leading phonemes per tier without violating the minimum overlap. */
     fun phonemeSuffixes(keys: Keys, language: String): List<List<String>> {
         val phonemes = phonemeTokens(keys)
         val minimum = matchMinimum(keys, language)
