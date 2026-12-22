@@ -36,7 +36,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.lifecycle.Lifecycle
 import com.prosincerity.ghostwriter.typography.LyricTextSettings
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
-import com.prosincerity.ghostwriter.projects.data.PersistentLyricsStorage
 import com.prosincerity.ghostwriter.settings.Settings
 import com.prosincerity.ghostwriter.about.GHOSTWRITER_REPOSITORY_URL
 import com.prosincerity.ghostwriter.core.ui.theme.GhostColorScheme

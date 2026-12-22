@@ -1,7 +1,6 @@
 package com.prosincerity.ghostwriter.editor.data
 
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
-import java.io.File
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
