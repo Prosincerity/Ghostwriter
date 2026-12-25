@@ -34,8 +34,15 @@ cached by older builds and rejects a GitHub release published before the
 currently selected release. Newer compatible releases can be discovered
 without an app update.
 
-Publish the six `.db.gz` assets and `SHA256SUMS` in a stable release marked
-latest on GitHub. The supported names are `<lang>_<version>.db.gz` and
+Publish the six `.db.gz` assets, `SHA256SUMS` and a small text asset named
+`dictionary-format-3` in a stable release marked
+latest on GitHub. The marker filename declares the archive format. Change its
+number when the format changes. Only the bundled tag may omit it. Missing,
+duplicate or incompatible markers on new releases leave the saved catalog
+in use. Keep incompatible formats off latest while supporting older clients
+that ignore markers.
+
+The supported names are `<lang>_<version>.db.gz` and
 `<lang>_espeak_<version>.db.gz` for `en`, `de`, and `tr`; dates are not parsed.
 Checksum entries can use archive basenames or paths such as `en/<archive>`.
 Every archive must have one checksum. Missing or ambiguous assets, invalid

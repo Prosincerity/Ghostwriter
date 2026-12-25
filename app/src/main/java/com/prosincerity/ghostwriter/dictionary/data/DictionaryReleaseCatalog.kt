@@ -11,7 +11,7 @@ import kotlin.coroutines.coroutineContext
 /** Checks only on the downloads screen; editing and search use local metadata. */
 internal class DictionaryReleaseCatalog(
     private val cache: File,
-    bundledRelease: DictionaryRelease,
+    private val bundledRelease: DictionaryRelease,
     private val source: DictionaryArchiveSource,
 ) {
     @Volatile
@@ -27,6 +27,11 @@ internal class DictionaryReleaseCatalog(
         val metadata = JSONObject(readText(LATEST_URL, 2 * 1024 * 1024))
         require(DictionaryRelease.publishedAt(metadata.getString("published_at")) >= release.publishedAt) {
             "GitHub is serving an older dictionary release. Using the saved release."
+        }
+        val markers = assets(metadata).map { it.getString("name") }.filter { it.startsWith("dictionary-format-") }
+        require(markers == listOf("dictionary-format-$DICTIONARY_FORMAT_VERSION") ||
+            (markers.isEmpty() && tag(metadata) == bundledRelease.tag)) {
+            "Unsupported dictionary release format. Using the saved release."
         }
         val checksums = readText(checksumUrl(metadata), 256 * 1024)
         val latest = fromGithub(metadata, checksums)

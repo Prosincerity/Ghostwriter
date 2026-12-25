@@ -93,6 +93,7 @@ internal fun dictionaryFixtureMetadata(release: DictionaryRelease): String {
                 .put("browser_download_url", asset.url).put("digest", "sha256:${asset.sha256}"))
         }
     }
+    assets.put(JSONObject().put("name", "dictionary-format-3"))
     assets.put(JSONObject().put("name", "SHA256SUMS")
         .put("browser_download_url", "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/${release.tag}/SHA256SUMS"))
     return JSONObject().put("tag_name", release.tag).put("draft", false).put("prerelease", false)

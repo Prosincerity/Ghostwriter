@@ -84,6 +84,24 @@ class DictionaryReleaseCatalogTest {
         }
     }
 
+    @Test fun unknownFormatsKeepTheLastCompatibleReleaseWithoutFetchingChecksums() {
+        val cache = temporary.newFile()
+        cache.writeText(release("v2").toJson().toString())
+        for (marker in listOf(null, "dictionary-format-4", "dictionary-format-3")) {
+            val remote = metadata("next")
+            val assets = remote.getJSONArray("assets")
+            if (marker != "dictionary-format-3") assets.remove(assets.length() - 2)
+            if (marker != null) assets.put(JSONObject().put("name", marker))
+            val catalog = DictionaryReleaseCatalog(cache, release("v1"), DictionaryArchiveSource { url ->
+                assertEquals(DictionaryReleaseCatalog.LATEST_URL, url)
+                ByteArrayInputStream(remote.toString().toByteArray())
+            })
+            assertThrows(IllegalArgumentException::class.java) { runBlocking { catalog.refresh() } }
+            assertEquals("v2", catalog.release.tag)
+            assertEquals("v2", JSONObject(cache.readText()).getString("tag"))
+        }
+    }
+
     @Test fun refreshPersistsReleaseAndOfflineConstructionDoesNotUseNetwork() = runBlocking {
         val cache = temporary.root.resolve("dictionaries/release.json")
         val requests = mutableListOf<String>()
@@ -184,6 +202,7 @@ class DictionaryReleaseCatalogTest {
                     .put("digest", "sha256:$hash"))
             }
         }
+        assets.put(JSONObject().put("name", "dictionary-format-3"))
         assets.put(JSONObject().put("name", "SHA256SUMS")
             .put("browser_download_url", "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/$tag/SHA256SUMS"))
         return JSONObject().put("tag_name", tag).put("draft", false).put("prerelease", false)
