@@ -1,24 +1,20 @@
-# ADR 0001 — Keep navigation and settings lightweight
+# ADR 0001 — Navigation and settings
 
-## Context
-
-Ghostwriter has one activity and a small set of screens. Settings can open
-from different places and must return to the originating screen. The app
-also stores a small set of preferences shared across projects.
+This decision keeps navigation and preference storage small in a single-activity app.
 
 ## Decision
 
-[MainActivity](../../app/src/main/java/com/prosincerity/ghostwriter/MainActivity.kt)
-holds the current screen in Compose state. Screen values carry the project
-ID or return destination where needed.
-[Settings](../../app/src/main/java/com/prosincerity/ghostwriter/settings/Settings.kt)
-uses Android's `SharedPreferences`. Both choices keep dependencies small.
+[`MainActivity`](../../app/src/main/java/com/prosincerity/ghostwriter/MainActivity.kt)
+holds `Screen` values in Compose state. Each destination carries its project ID
+or return screen as needed. Settings can return to either Home or the editor.
+
+[`Settings`](../../app/src/main/java/com/prosincerity/ghostwriter/settings/Settings.kt)
+stores shared preferences in `ghostwriter_settings` using `SharedPreferences`.
+`setPersistentLyricsFolder` returns the result of `commit` so the caller can
+detect a failed write.
 
 ## Consequences
 
-The [manifest](../../app/src/main/AndroidManifest.xml) handles rotation in
-place. Activity recreation and process death reset navigation to Home.
-Project recovery therefore works independently of navigation state.
-
-The shared folder URI must be remembered successfully before the connection
-is reported as saved. The settings API exposes the result of that write.
+The [manifest](../../app/src/main/AndroidManifest.xml) handles rotation in place.
+Activity recreation and process death reset navigation to Home.
+[Project recovery](../README.md#project-storage) runs independently of screen state.

@@ -1,26 +1,22 @@
-# ADR 0002 — Give the playback service ownership of the beat
+# ADR 0002 — Playback ownership
 
-## Context
-
-Writers can leave the editor while a beat plays. Notification, lock-screen
-and editor controls must operate on the same transport and loop selection.
+This decision keeps the editor, notification and lock screen on the same playback session.
 
 ## Decision
 
-[BeatPlaybackService](../../app/src/main/java/com/prosincerity/ghostwriter/player/playback/BeatPlaybackService.kt)
-owns [BeatPlayer](../../app/src/main/java/com/prosincerity/ghostwriter/player/playback/BeatPlayer.kt)
-and the Android media session. The editor binds to the service and can
-reattach to the prepared beat without restarting it. Whole-beat looping
-is the initial mode.
-
-Normal playback can start while marker audio is being prepared. The player
-uses framework media APIs for both paths. Decoded PCM permits frame-based
-loop boundaries and a short crossfade without decoding on the render thread.
+[`BeatPlaybackService`](../../app/src/main/java/com/prosincerity/ghostwriter/player/playback/BeatPlaybackService.kt)
+owns [`BeatPlayer`](../../app/src/main/java/com/prosincerity/ghostwriter/player/playback/BeatPlayer.kt)
+and the Android `MediaSession`. The editor binds to the service and can reattach
+to a prepared beat without restarting it.
 
 ## Consequences
 
-Leaving the editor unbinds its controls. The service remains responsible
-for audio focus, notification updates and stopping playback on task removal.
-The two audio paths have independent clocks, so switching between them
-cannot guarantee a sample-exact transition. See the
-[playback lifecycle](../README.md#playback-and-waveforms) for timing and fallback behavior.
+- Leaving the editor unbinds its controls. Playback can continue in the foreground service.
+- Audio focus loss or headphone disconnection can pause playback.
+- Removing the task from Recents stops the service. Process death does not restart audio.
+- Volume, position and loop mode belong to the session.
+
+Normal playback remains available while the player prepares
+[marker audio](../README.md#playback-and-waveforms). If preparation fails,
+normal playback continues. The two outputs use independent clocks, so a
+handoff cannot guarantee sample-exact timing.
