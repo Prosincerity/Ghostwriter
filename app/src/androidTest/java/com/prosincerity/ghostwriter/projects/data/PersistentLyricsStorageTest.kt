@@ -185,7 +185,39 @@ class PersistentLyricsStorageTest {
         assertEquals("latest", ProjectStorage.loadLatest(draft))
     }
 
+    private fun seedRemoteOnlyProject(): java.io.File {
+        val remote = ProjectStorage.createProject(context, "Remote only")
+        projects += remote.name
+        assertTrue(ProjectStorage.saveManual(remote, "private draft", 3))
+        DocumentProjectArchive(context, tree).save(remote, 3)
+        assertTrue(ProjectStorage.deleteProject(context, remote.name))
+        return remote
+    }
+
+    @Test fun failedSwitchNeverImportsDraftsIntoThePreviousArchive() {
+        val remote = seedRemoteOnlyProject()
+        val oldScope = "$scope-old"
+        val old = DocumentsContract.buildTreeDocumentUri(LyricArchiveTestProvider.AUTHORITY, oldScope)
+        try {
+            Settings.setPersistentLyricsFolder(context, old.toString())
+            context.contentResolver.call(provider, "failWrites", scope, Bundle().apply { putBoolean("enabled", true) })
+            assertThrows(IOException::class.java) { PersistentLyricsStorage.connect(context, tree) }
+            assertEquals(old.toString(), Settings.getPersistentLyricsFolder(context))
+            assertFalse(remote.exists())
+            PersistentLyricsStorage.reconcile(context, old)
+            assertFalse(remote.exists())
+
+            context.contentResolver.call(provider, "failWrites", scope, Bundle().apply { putBoolean("enabled", false) })
+            PersistentLyricsStorage.connect(context, tree)
+            assertEquals("private draft", ProjectStorage.loadLatest(remote))
+            assertEquals(tree.toString(), Settings.getPersistentLyricsFolder(context))
+        } finally {
+            context.contentResolver.call(provider, "clear", oldScope, null)
+        }
+    }
+
     @Test fun failedPreferenceCommitDoesNotReportAConnectedFolder() {
+        val remote = seedRemoteOnlyProject()
         val failingContext = object : ContextWrapper(context) {
             override fun getApplicationContext(): Context = this
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences {
@@ -202,6 +234,7 @@ class PersistentLyricsStorageTest {
             }
         }
         assertThrows(IOException::class.java) { PersistentLyricsStorage.connect(failingContext, tree) }
+        assertFalse(remote.exists())
         assertEquals(originalFolder, Settings.getPersistentLyricsFolder(context))
     }
 }

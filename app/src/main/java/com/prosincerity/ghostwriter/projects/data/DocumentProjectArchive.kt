@@ -43,6 +43,29 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         } ?: throw IOException("Couldn't read the lyric folder")
     }
 
+    /** Check the provider without exposing lyrics or changing local recovery state. */
+    fun verifyWritable() {
+        val token = UUID.randomUUID().toString()
+        val probe = DocumentsContract.createDocument(resolver, root, "application/json", "check-$token.json")
+            ?: throw IOException("Couldn't create a test save")
+        try {
+            writeAndSync(probe, token.toByteArray())
+            val verified = resolver.openInputStream(probe)?.bufferedReader()?.use { it.readText() }
+            if (verified != token) throw IOException("Couldn't verify the test save")
+        } finally {
+            if (!DocumentsContract.deleteDocument(resolver, probe)) throw IOException("Couldn't clean up the test save")
+        }
+    }
+
+    private fun writeAndSync(uri: Uri, bytes: ByteArray) {
+        val descriptor = resolver.openFileDescriptor(uri, "w") ?: throw IOException("Couldn't open the lyric save")
+        ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { output ->
+            output.write(bytes)
+            output.flush()
+            output.fd.sync()
+        }
+    }
+
     private fun directory(
         parent: Uri,
         name: String,
@@ -124,7 +147,6 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         require(keepCount in Settings.COUNT_OPTIONS)
         val entries = children(root).asReversed().associateBy { it.name }
         val failed = linkedSetOf<String>()
-        var written = 0
         for (project in projects) {
             require(ProjectStorage.isProjectId(project.name))
             // Never upload an incomplete restore. Only a failed local read makes a draft unavailable.
@@ -132,11 +154,11 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
                 val current = synchronized(ProjectStorage) { workingCopy(project) }
                 reconcileProject(project.name, failed) {
                     val target = directory(root, project.name, entries[project.name])
-                    if (save(project, keepCount, current, target)) written++
+                    save(project, keepCount, current, target)
                 }
             }
         }
-        return BackupResult(failed, written)
+        return BackupResult(failed)
     }
 
     fun save(project: File, keepCount: Int) {
@@ -151,25 +173,19 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         keepCount: Int,
         current: PersistentProjectSnapshot,
         directory: Uri,
-    ): Boolean {
+    ) {
         val previous = snapshots(directory, project.name)
         val latest = previous.firstOrNull()?.snapshot
         if (latest?.metadata == current.metadata && latest.lyrics == current.lyrics) {
             rememberSave(project, latest)
             prune(previous, keepCount)
-            return false
+            return
         }
         val snapshot = current.copy(savedAt = maxOf(System.currentTimeMillis(), (latest?.savedAt ?: 0L) + 1L))
         val uri = DocumentsContract.createDocument(resolver, directory, "application/json", "snapshot-${UUID.randomUUID()}.json")
             ?: throw IOException("Couldn't create the lyric save")
         try {
-            val bytes = snapshot.encode().toByteArray(Charsets.UTF_8)
-            val descriptor = resolver.openFileDescriptor(uri, "w") ?: throw IOException("Couldn't open the lyric save")
-            ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { output ->
-                output.write(bytes)
-                output.flush()
-                output.fd.sync()
-            }
+            writeAndSync(uri, snapshot.encode().toByteArray(Charsets.UTF_8))
             val verified = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                 PersistentProjectSnapshot.decode(it.readText(), project.name)
             }
@@ -181,7 +197,6 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         // Verify the new snapshot before pruning. It counts toward the retention limit.
         rememberSave(project, snapshot)
         prune(previous, keepCount - 1)
-        return true
     }
 
     private fun prune(saved: List<Saved>, keep: Int) {
@@ -191,9 +206,15 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
     }
 
     /** Restore missing/older working copies, preserving newer local drafts and beat files. */
-    fun restore(localRoot: File, failures: MutableSet<String>? = null): Int {
+    fun restore(
+        localRoot: File,
+        failures: MutableSet<String>? = null,
+        beforeRestore: () -> Unit = {},
+    ): Int {
+        val entries = children(root)
+        beforeRestore()
         var restored = 0
-        for (entry in children(root).filter { it.directory && ProjectStorage.isProjectId(it.name) }) {
+        for (entry in entries.filter { it.directory && ProjectStorage.isProjectId(it.name) }) {
             reconcileProject(entry.name, failures) {
                 if (restoreProject(localRoot, entry)) restored++
             }

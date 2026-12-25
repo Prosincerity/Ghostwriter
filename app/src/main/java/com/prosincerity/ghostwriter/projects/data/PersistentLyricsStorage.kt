@@ -8,7 +8,7 @@ import android.net.Uri
 import java.io.File
 import java.io.IOException
 
-internal data class BackupResult(val failed: Set<String> = emptySet(), val written: Int = 0)
+internal data class BackupResult(val failed: Set<String> = emptySet())
 
 internal data class Reconciliation(
     val unavailable: Set<String>,
@@ -21,23 +21,33 @@ internal object PersistentLyricsStorage {
     fun connect(context: Context, uri: Uri): Reconciliation {
         context.contentResolver.takePersistableUriPermission(uri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val result = reconcile(context, uri)
-        if (result.backups.failed.isNotEmpty() && result.backups.written == 0) {
-            throw IOException("Couldn't write any updated projects to the selected folder")
+        val archive = DocumentProjectArchive(context, uri)
+        val previous = Settings.getPersistentLyricsFolder(context)
+        return reconcile(context, archive) {
+            // Commit the destination before importing even one draft. A restart must never
+            // send an import from this folder to the previously selected archive.
+            archive.verifyWritable()
+            if (!Settings.setPersistentLyricsFolder(context, uri.toString())) {
+                // SharedPreferences can update memory even when the disk commit fails.
+                Settings.setPersistentLyricsFolder(context, previous)
+                throw IOException("Couldn't remember the lyric folder")
+            }
         }
-        if (!Settings.setPersistentLyricsFolder(context, uri.toString())) {
-            throw IOException("Couldn't remember the lyric folder")
-        }
-        return result
     }
 
     @Synchronized
-    fun reconcile(context: Context, uri: Uri): Reconciliation {
+    fun reconcile(context: Context, uri: Uri): Reconciliation =
+        reconcile(context, DocumentProjectArchive(context, uri))
+
+    private fun reconcile(
+        context: Context,
+        archive: DocumentProjectArchive,
+        beforeRestore: () -> Unit = {},
+    ): Reconciliation {
         // Legacy projects migrate before merging so every archive path has a stable ID.
         val root = ProjectStorage.rootDir(context)
         val failures = ProjectStorage.migrateLegacyProjects(root).toMutableSet()
-        val archive = DocumentProjectArchive(context, uri)
-        archive.restore(root, failures)
+        archive.restore(root, failures, beforeRestore)
         val projects = ProjectStorage.currentProjectIds(root).map { File(root, it) }
         val backups = archive.saveAll(projects, Settings.getAutosaveCount(context), failures)
         return Reconciliation(failures, backups)
