@@ -289,9 +289,12 @@ internal fun HomeScreen(
     if (showTitleDialog) {
         NewProjectDialog(
             existingProjects = existingProjects.map { projectTitles[it] ?: it },
+            deletingTitles = deletingProjects.map { projectTitles[it] ?: it },
             onConfirm = { title ->
                 showTitleDialog = false
-                onCreateProject(title)
+                val existing = existingProjects.firstOrNull { (projectTitles[it] ?: it).equals(title, ignoreCase = true) }
+                if (existing == null) onCreateProject(title)
+                else if (existing !in deletingProjects) onOpenProject(existing)
             },
             onDismiss = { showTitleDialog = false },
         )
@@ -382,12 +385,19 @@ private fun RenameProjectDialog(
 @Composable
 private fun NewProjectDialog(
     existingProjects: List<String>,
+    deletingTitles: List<String>,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
     val titleState = remember(text, existingProjects) { ProjectTitleRules.forCreation(text, existingProjects) }
     val isDuplicate = titleState is ProjectTitleState.Existing
+    val deleting = deletingTitles.any { it.equals(titleState.title, ignoreCase = true) }
+    val message = when {
+        deleting -> "This project is being deleted"
+        isDuplicate -> "Track already exists (will open existing)"
+        else -> null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -398,17 +408,15 @@ private fun NewProjectDialog(
                 onValueChange = { text = it },
                 singleLine = true,
                 placeholder = { Text("Untitled") },
-                supportingText = if (isDuplicate) {
-                    { Text("Track already exists (will open existing)") }
-                } else null,
+                supportingText = if (message != null) { { Text(message) } } else null,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 keyboardActions = KeyboardActions(
-                    onDone = { onConfirm(titleState.title) }
+                    onDone = { if (!deleting) onConfirm(titleState.title) }
                 ),
             )
         },
         confirmButton = {
-            TextButton(shape = GhostButtonShape, onClick = { onConfirm(titleState.title) }) {
+            TextButton(shape = GhostButtonShape, onClick = { onConfirm(titleState.title) }, enabled = !deleting) {
                 Text(if (isDuplicate) "Open" else "Create")
             }
         },

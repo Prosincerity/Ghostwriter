@@ -134,12 +134,12 @@ class HomeScreenTest {
     }
 
     @Test fun duplicateNamesAndDialogCancellation_preserveProjects() {
-        var created: String? = null
+        var opened: String? = null
         var renamed: Pair<String, String>? = null
         var deleted: String? = null
         composeRule.setContent {
             GhostwriterTheme {
-                HomeScreen(listOf("Alpha", "Beta"), { created = it }, {}, { deleted = it },
+                HomeScreen(listOf("Alpha", "Beta"), { error("Unexpected creation") }, { opened = it }, { deleted = it },
                     { old, new -> renamed = old to new }, {})
             }
         }
@@ -147,7 +147,7 @@ class HomeScreenTest {
         composeRule.onNode(hasSetTextAction()).performTextReplacement("alpha")
         composeRule.onNodeWithText("Track already exists (will open existing)").assertExists()
         composeRule.onNode(hasSetTextAction()).performImeAction()
-        composeRule.runOnIdle { assertEquals("Alpha", created) }
+        composeRule.runOnIdle { assertEquals("Alpha", opened) }
 
         composeRule.onNodeWithText("New project").performClick()
         composeRule.onNodeWithText("Cancel").performClick()
@@ -172,12 +172,31 @@ class HomeScreenTest {
         composeRule.runOnIdle { assertEquals(null, deleted) }
     }
 
-    @Test fun newProjectDialog_rechecksExistingTitlesWithoutLosingDraft() {
-        var projects by mutableStateOf(listOf("Alpha"))
-        var created: String? = null
+    @Test fun newProjectDialog_blocksDeletionByTitleAndOpensOtherProjectsById() {
+        var opened: String? = null
         composeRule.setContent {
             GhostwriterTheme {
-                HomeScreen(projects, { created = it }, {}, {}, { _, _ -> }, {})
+                HomeScreen(listOf("id1", "id2"), { error("Unexpected creation") }, { opened = it }, {}, { _, _ -> }, {},
+                    projectTitles = mapOf("id1" to "Alpha", "id2" to "Beta"), deletingProjects = setOf("id1"))
+            }
+        }
+        composeRule.onNodeWithText("New project").performClick()
+        composeRule.onNode(hasSetTextAction()).performTextReplacement(" alpha ")
+        composeRule.onNodeWithText("Open").assertIsNotEnabled()
+        composeRule.onNode(hasSetTextAction()).performImeAction()
+        composeRule.onNodeWithText("This project is being deleted").assertExists()
+        composeRule.runOnIdle { assertEquals(null, opened) }
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("beta")
+        composeRule.onNodeWithText("Open").performClick()
+        composeRule.runOnIdle { assertEquals("id2", opened) }
+    }
+
+    @Test fun newProjectDialog_rechecksExistingTitlesWithoutLosingDraft() {
+        var projects by mutableStateOf(listOf("Alpha"))
+        var opened: String? = null
+        composeRule.setContent {
+            GhostwriterTheme {
+                HomeScreen(projects, { error("Unexpected creation") }, { opened = it }, {}, { _, _ -> }, {})
             }
         }
         composeRule.onNodeWithText("New project").performClick()
@@ -188,7 +207,7 @@ class HomeScreenTest {
 
         composeRule.onNodeWithText("Track already exists (will open existing)").assertExists()
         composeRule.onNodeWithText("Open").performClick()
-        composeRule.runOnIdle { assertEquals("Beta", created) }
+        composeRule.runOnIdle { assertEquals("Beta", opened) }
     }
 
     @Test fun summaryUpdates_showMusicalDetailsAndResortProjectsByLatestEdit() {

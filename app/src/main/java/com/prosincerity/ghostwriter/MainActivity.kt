@@ -195,13 +195,7 @@ private fun GhostwriterApp(
                 coroutineScope.launch {
                     runCatching {
                         val directory = withContext(Dispatchers.IO) {
-                            val root = ProjectStorage.rootDir(context)
-                            val existing = projects.firstOrNull {
-                                ProjectStorage.loadMetadata(File(root, it), it)
-                                    .title.equals(title, ignoreCase = true)
-                            }
-                            if (existing != null) File(root, existing)
-                            else ProjectStorage.createProjectDirectory(root, title)
+                            ProjectStorage.createProject(context, title)
                         }
                         val saved = withContext(Dispatchers.IO) {
                             PersistentLyricsStorage.save(context, directory, Settings.getAutosaveCount(context))
