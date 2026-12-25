@@ -257,10 +257,15 @@ class EditorScreenTest {
             composeRule.onNodeWithText("Save").performClick()
             composeRule.onNodeWithContentDescription("Back").performClick()
             composeRule.waitForIdle()
+            composeRule.runOnIdle { visible.value = true }
+            composeRule.waitForIdle()
             releaseFirstSave.countDown()
             kotlinx.coroutines.runBlocking { EditorSaveQueue.process.awaitIdle() }
 
-            composeRule.waitUntil(5_000) { ProjectStorage.loadMetadata(project, title).bpm == 100 }
+            waitUntilTextExists(title)
+            composeRule.onNodeWithContentDescription("Project Info").performClick()
+            composeRule.onNodeWithText("100").assertExists()
+            assertEquals(100, ProjectStorage.loadMetadata(project, title).bpm)
         } finally {
             releaseFirstSave.countDown()
             disposeEditorAndDeleteProject(visible, title)

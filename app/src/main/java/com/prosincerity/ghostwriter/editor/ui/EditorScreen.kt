@@ -106,6 +106,7 @@ fun EditorScreen(
                 val directory = ProjectStorage.projectDir(context, projectId)
                 val lyrics = restored ?: EditorSaveQueue.process.pendingLyrics(directory)
                     ?: ProjectStorage.loadLatest(directory)
+                EditorSaveQueue.process.awaitMetadata(directory)
                 val metadata = ProjectStorage.loadMetadata(directory, projectTitle)
                 val textSettings = AppSettings.getLyricTextSettings(context)
                 // Populate the single-face cache before the notepad requests its text style.
@@ -212,8 +213,8 @@ private fun LoadedEditor(
         else android.os.Handler(android.os.Looper.getMainLooper()).post { report() }
     }
 
-    fun queueSave(content: String, save: () -> Boolean) =
-        EditorSaveQueue.process.enqueue(projectDir, content) {
+    fun queueSave(content: String, changesMetadata: Boolean = false, save: () -> Boolean) =
+        EditorSaveQueue.process.enqueue(projectDir, content, changesMetadata) {
             val saved = runCatching(save).getOrDefault(false)
             if (!saved) reportStorageFailure()
             saved
@@ -245,7 +246,7 @@ private fun LoadedEditor(
         if (isBeatReady) beatPlayer?.setMarkers(updatedMetadata.markers)
         val revision = projectMutationRevision.incrementAndGet()
         val backups = keepCount
-        val saving = queueSave(latestLyrics()) {
+        val saving = queueSave(latestLyrics(), changesMetadata = true) {
             ProjectStorage.saveMetadata(projectDir, updatedMetadata) && persistLyrics(projectDir, backups)
         }
         coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {

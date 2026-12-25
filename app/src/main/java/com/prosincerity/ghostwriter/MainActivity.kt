@@ -245,7 +245,14 @@ private fun GhostwriterApp(
                 BeatPlaybackService.forgetProject(context, currentTitle)
                 coroutineScope.launch {
                     val renamed = withContext(Dispatchers.IO) {
-                        ProjectStorage.renameProject(context, currentTitle, renamedTitle)
+                        val project = File(ProjectStorage.rootDir(context), currentTitle)
+                        EditorSaveQueue.process.submit(project, lyrics = null) {
+                            try {
+                                ProjectStorage.renameProject(context, currentTitle, renamedTitle)
+                            } catch (_: java.io.IOException) {
+                                null
+                            }
+                        }.await()
                     }
                     if (renamed != null) {
                         val saved = withContext(Dispatchers.IO) {

@@ -15,14 +15,24 @@ import kotlinx.coroutines.joinAll
 internal class EditorSaveQueue(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    private class Pending(val lyrics: String, val result: Job)
+    private class Pending(val lyrics: String?, val result: Job, val metadata: Job?)
     private val pending = mutableMapOf<File, Pending>()
 
     @Synchronized
     fun pendingLyrics(project: File): String? = pending[project]?.lyrics
 
-    fun enqueue(project: File, lyrics: String, save: suspend () -> Boolean): Deferred<Boolean> =
-        submit(project, lyrics) {
+    /** Reopening can use pending lyrics immediately, but metadata and audio must agree on disk. */
+    suspend fun awaitMetadata(project: File) {
+        synchronized(this) { pending[project]?.metadata }?.join()
+    }
+
+    fun enqueue(
+        project: File,
+        lyrics: String,
+        changesMetadata: Boolean = false,
+        save: suspend () -> Boolean,
+    ): Deferred<Boolean> =
+        submit(project, lyrics, changesMetadata) {
             try {
                 save()
             } catch (cancelled: CancellationException) {
@@ -32,15 +42,23 @@ internal class EditorSaveQueue(
             }
         }
 
-    /** Beat imports/removals must share the same ordering as lyric and metadata saves. */
+    /** Beat operations and Home renames share the editor's per-project write order. */
     @Synchronized
-    fun <T> submit(project: File, lyrics: String, save: suspend () -> T): Deferred<T> {
-        val previous = pending[project]?.result
+    fun <T> submit(
+        project: File,
+        lyrics: String?,
+        changesMetadata: Boolean = true,
+        save: suspend () -> T,
+    ): Deferred<T> {
+        val previous = pending[project]
+        val predecessor = previous?.result
         val result = scope.async(start = CoroutineStart.LAZY) {
-            previous?.join()
+            predecessor?.join()
             save()
         }
-        pending[project] = Pending(lyrics, result)
+        pending[project] = Pending(
+            lyrics ?: previous?.lyrics, result, if (changesMetadata) result else previous?.metadata,
+        )
         result.invokeOnCompletion {
             synchronized(this) {
                 if (pending[project]?.result === result) pending.remove(project)

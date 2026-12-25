@@ -66,6 +66,35 @@ class EditorSaveQueueTest {
         assertNull(queue.pendingLyrics(project))
     }
 
+    @Test fun reopenWaitsForMetadataAndRenameButNotForTheFollowingLyricBackup() {
+        val project = ProjectStorage.createProjectDirectory(temporaryFolder.root, "Original")
+        val edited = ProjectStorage.loadMetadata(project, "Original").copy(bpm = 100)
+        val blocked = CompletableDeferred<Unit>()
+        val backup = CompletableDeferred<Unit>()
+        queue.enqueue(project, "first") { blocked.await(); true }
+        queue.enqueue(project, "latest", changesMetadata = true) { ProjectStorage.saveMetadata(project, edited) }
+        queue.submit(project, lyrics = null) { ProjectStorage.renameProjectDirectory(project, "Renamed") }
+        assertEquals("latest", queue.pendingLyrics(project))
+        queue.enqueue(project, "exit draft") { backup.await(); true }
+
+        var reopened = false
+        CoroutineScope(owner + dispatcher).launch {
+            queue.awaitMetadata(project)
+            reopened = true
+        }
+        dispatcher.runPending()
+        assertFalse(reopened)
+        blocked.complete(Unit)
+        dispatcher.runPending()
+        assertTrue(reopened)
+        val metadata = ProjectStorage.loadMetadata(project, "Original")
+        assertEquals("Renamed", metadata.title)
+        assertEquals(100, metadata.bpm)
+        assertEquals("exit draft", queue.pendingLyrics(project))
+        backup.complete(Unit)
+        dispatcher.runPending()
+    }
+
     @Test fun completedEarlierSave_doesNotDiscardANewerPendingDraft() {
         val project = temporaryFolder.newFolder()
         val releaseFirst = CompletableDeferred<Unit>()
