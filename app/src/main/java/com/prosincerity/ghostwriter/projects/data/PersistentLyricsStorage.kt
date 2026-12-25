@@ -11,24 +11,27 @@ import java.io.IOException
 /** Coordinates the shared lyric archive and local working copies under one save monitor. */
 internal object PersistentLyricsStorage {
     @Synchronized
-    fun connect(context: Context, uri: Uri) {
+    fun connect(context: Context, uri: Uri): Set<String> {
         context.contentResolver.takePersistableUriPermission(uri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        reconcile(context, uri)
+        val failures = reconcile(context, uri)
         if (!Settings.setPersistentLyricsFolder(context, uri.toString())) {
             throw IOException("Couldn't remember the lyric folder")
         }
+        return failures
     }
 
     @Synchronized
-    fun reconcile(context: Context, uri: Uri) {
+    fun reconcile(context: Context, uri: Uri): Set<String> {
         // Legacy projects migrate before merging so every archive path has a stable ID.
         val root = ProjectStorage.rootDir(context)
         ProjectStorage.migrateLegacyProjects(root)
         val archive = DocumentProjectArchive(context, uri)
-        archive.restore(root)
+        val failures = linkedSetOf<String>()
+        archive.restore(root, failures)
         val projects = ProjectStorage.listProjects(context).map { File(root, it) }
-        archive.saveAll(projects, Settings.getAutosaveCount(context))
+        archive.saveAll(projects, Settings.getAutosaveCount(context), failures)
+        return failures
     }
 
     @Synchronized

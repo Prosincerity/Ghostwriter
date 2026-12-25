@@ -107,11 +107,25 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
     }
 
     /** Reconciliation visits each UUID once. Keep the directory index local to this pass. */
-    fun saveAll(projects: List<File>, keepCount: Int) {
+    private inline fun reconcileProject(id: String, failures: MutableSet<String>?, action: () -> Unit) {
+        if (failures?.contains(id) == true) return
+        try {
+            action()
+        } catch (failure: Exception) {
+            if (failures == null || failure is java.util.concurrent.CancellationException || failure is SecurityException) {
+                throw failure
+            }
+            failures.add(id)
+        }
+    }
+
+    fun saveAll(projects: List<File>, keepCount: Int, failures: MutableSet<String>? = null) {
         if (projects.isEmpty()) return
         val entries = children(root).asReversed().associateBy { it.name } // First match wins, as in directory().
         for (project in projects) {
-            save(project, keepCount) { directory(root, project.name, entries[project.name]) }
+            reconcileProject(project.name, failures) {
+                save(project, keepCount) { directory(root, project.name, entries[project.name]) }
+            }
         }
     }
 
@@ -161,89 +175,95 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
     }
 
     /** Restore missing/older working copies, preserving newer local drafts and beat files. */
-    fun restore(localRoot: File): Int {
+    fun restore(localRoot: File, failures: MutableSet<String>? = null): Int {
         var restored = 0
         for (entry in children(root).filter { it.directory && ProjectStorage.isProjectId(it.name) }) {
-            val saved = snapshots(entry.uri, entry.name)
-            val latest = saved.firstOrNull()?.snapshot
-            val project = File(localRoot, entry.name)
-            synchronized(ProjectStorage) {
-                // An actual empty draft still has a lyric file. Missing files
-                // must recover rather than become a new blank shared save.
-                val missingLyrics = project.isDirectory &&
-                    project.listFiles()?.none(ProjectLyricsStorage::isSnapshotFile) == true
-                val journal = ProjectRestoreJournal(project, archiveKey)
-                val resuming = journal.exists
-                if (resuming && !journal.matches()) {
-                    // Local lyric edits supersede recovery. Metadata edits alone
-                    // must not leave missing lyrics unrecovered.
-                    journal.clear()
-                    if (!missingLyrics) return@synchronized
-                }
-                // A crash while creating the journal may leave only its staging file.
-                val emptyRestore = project.listFiles()?.all {
-                    it.isFile && it.name.startsWith("save-") && it.extension == "tmp"
-                } == true
-                val checkpoint = checkpoint(project)
-                if (project.isDirectory && !resuming && !emptyRestore && !missingLyrics) {
-                    // Timestamps alone cannot distinguish restored app data from
-                    // a new edit. Only overwrite a working copy that still matches
-                    // its last verified shared save and is behind the archive.
-                    if (checkpoint == null || checkpoint.fingerprint != workingCopy(project).contentFingerprint ||
-                        checkpoint.savedAt >= (latest?.savedAt ?: 0L)) return@synchronized
-                }
-                if (latest == null) {
-                    if (resuming || children(entry.uri).any { it.name.startsWith("snapshot-") && it.name.endsWith(".json") }) {
-                        throw IOException("This folder contains a project with no readable lyric saves")
-                    }
-                    return@synchronized
-                }
-                check(project.isDirectory || project.mkdirs()) { "Couldn't restore project" }
-                val localMetadata = if (missingLyrics || resuming) {
-                    // A retained checkpoint identifies the pre-edit metadata
-                    // without trusting wall-clock times. If its save has already
-                    // been pruned, conservatively retain readable local metadata.
-                    val validMetadata = runCatching { JSONObject(ProjectStorage.metadataFile(project).readText()) }
-                        .getOrNull()
-                    validMetadata?.let { workingMetadata(project) }
-                } else null
-                val baseline = saved.firstOrNull {
-                    it.snapshot.savedAt == checkpoint?.savedAt && it.snapshot.contentFingerprint == checkpoint.fingerprint
-                }?.snapshot
-                val restoredMetadata = localMetadata?.takeIf { it != baseline?.metadata } ?: latest.metadata
-                val restoredSnapshots = saved.take(10)
-                val olderThanRestored = restoredSnapshots.last().snapshot.savedAt - 1L
-                val replacements = restoredSnapshots.mapIndexed { index, record ->
-                    "autosave${index + 1}.txt" to (record.snapshot.lyrics to record.snapshot.savedAt)
-                }.toMap() + mapOf(
-                    ProjectLyricsStorage.MANUAL_FILE_NAME to (latest.lyrics to latest.savedAt),
-                    "project.json" to (restoredMetadata to null),
-                )
-                // Persist both sides of every file replacement before changing any lyrics.
-                journal.prepare(replacements, olderThanRestored)
-                for ((index, record) in restoredSnapshots.withIndex()) {
-                    val file = File(project, "autosave${index + 1}.txt")
-                    restoreLyrics(file, record.snapshot.lyrics, record.snapshot.savedAt)
-                }
-                val manual = File(project, ProjectLyricsStorage.MANUAL_FILE_NAME)
-                restoreLyrics(manual, latest.lyrics, latest.savedAt)
-                StagedFileWriter.writeText(ProjectStorage.metadataFile(project), restoredMetadata)
-                // Backup restore can reset file ages. Rank extra backups and legacy lyrics behind
-                // the verified set only after the restored lyrics are safely written.
-                val restoredNames = restoredSnapshots.indices.map { "autosave${it + 1}.txt" }.toSet() + manual.name
-                project.listFiles { file ->
-                    file.isFile && file.extension.equals("txt", ignoreCase = true) && file.name !in restoredNames
-                }?.forEach { file ->
-                    if (file.lastModified() > olderThanRestored && !file.setLastModified(olderThanRestored)) {
-                        throw IOException("Couldn't restore the age of ${file.name}")
-                    }
-                }
-                rememberSave(project, latest)
-                journal.clear()
-                restored++
+            reconcileProject(entry.name, failures) {
+                if (restoreProject(localRoot, entry)) restored++
             }
         }
         return restored
+    }
+
+    private fun restoreProject(localRoot: File, entry: Entry): Boolean {
+        val saved = snapshots(entry.uri, entry.name)
+        val latest = saved.firstOrNull()?.snapshot
+        val project = File(localRoot, entry.name)
+        return synchronized(ProjectStorage) {
+            // An actual empty draft still has a lyric file. Missing files
+            // must recover rather than become a new blank shared save.
+            val missingLyrics = project.isDirectory &&
+                project.listFiles()?.none(ProjectLyricsStorage::isSnapshotFile) == true
+            val journal = ProjectRestoreJournal(project, archiveKey)
+            val resuming = journal.exists
+            if (resuming && !journal.matches()) {
+                // Local lyric edits supersede recovery. Metadata edits alone
+                // must not leave missing lyrics unrecovered.
+                journal.clear()
+                if (!missingLyrics) return@synchronized false
+            }
+            // A crash while creating the journal may leave only its staging file.
+            val emptyRestore = project.listFiles()?.all {
+                it.isFile && it.name.startsWith("save-") && it.extension == "tmp"
+            } == true
+            val checkpoint = checkpoint(project)
+            if (project.isDirectory && !resuming && !emptyRestore && !missingLyrics) {
+                // Timestamps alone cannot distinguish restored app data from
+                // a new edit. Only overwrite a working copy that still matches
+                // its last verified shared save and is behind the archive.
+                if (checkpoint == null || checkpoint.fingerprint != workingCopy(project).contentFingerprint ||
+                    checkpoint.savedAt >= (latest?.savedAt ?: 0L)) return@synchronized false
+            }
+            if (latest == null) {
+                if (resuming || children(entry.uri).any { it.name.startsWith("snapshot-") && it.name.endsWith(".json") }) {
+                    throw IOException("This folder contains a project with no readable lyric saves")
+                }
+                return@synchronized false
+            }
+            check(project.isDirectory || project.mkdirs()) { "Couldn't restore project" }
+            val localMetadata = if (missingLyrics || resuming) {
+                // A retained checkpoint identifies the pre-edit metadata
+                // without trusting wall-clock times. If its save has already
+                // been pruned, conservatively retain readable local metadata.
+                val validMetadata = runCatching { JSONObject(ProjectStorage.metadataFile(project).readText()) }
+                    .getOrNull()
+                validMetadata?.let { workingMetadata(project) }
+            } else null
+            val baseline = saved.firstOrNull {
+                it.snapshot.savedAt == checkpoint?.savedAt && it.snapshot.contentFingerprint == checkpoint.fingerprint
+            }?.snapshot
+            val restoredMetadata = localMetadata?.takeIf { it != baseline?.metadata } ?: latest.metadata
+            val restoredSnapshots = saved.take(10)
+            val olderThanRestored = restoredSnapshots.last().snapshot.savedAt - 1L
+            val replacements = restoredSnapshots.mapIndexed { index, record ->
+                "autosave${index + 1}.txt" to (record.snapshot.lyrics to record.snapshot.savedAt)
+            }.toMap() + mapOf(
+                ProjectLyricsStorage.MANUAL_FILE_NAME to (latest.lyrics to latest.savedAt),
+                "project.json" to (restoredMetadata to null),
+            )
+            // Persist both sides of every file replacement before changing any lyrics.
+            journal.prepare(replacements, olderThanRestored)
+            for ((index, record) in restoredSnapshots.withIndex()) {
+                val file = File(project, "autosave${index + 1}.txt")
+                restoreLyrics(file, record.snapshot.lyrics, record.snapshot.savedAt)
+            }
+            val manual = File(project, ProjectLyricsStorage.MANUAL_FILE_NAME)
+            restoreLyrics(manual, latest.lyrics, latest.savedAt)
+            StagedFileWriter.writeText(ProjectStorage.metadataFile(project), restoredMetadata)
+            // Backup restore can reset file ages. Rank extra backups and legacy lyrics behind
+            // the verified set only after the restored lyrics are safely written.
+            val restoredNames = restoredSnapshots.indices.map { "autosave${it + 1}.txt" }.toSet() + manual.name
+            project.listFiles { file ->
+                file.isFile && file.extension.equals("txt", ignoreCase = true) && file.name !in restoredNames
+            }?.forEach { file ->
+                if (file.lastModified() > olderThanRestored && !file.setLastModified(olderThanRestored)) {
+                    throw IOException("Couldn't restore the age of ${file.name}")
+                }
+            }
+            rememberSave(project, latest)
+            journal.clear()
+            true
+        }
     }
 
     private fun restoreLyrics(file: File, lyrics: String, savedAt: Long) {

@@ -71,6 +71,38 @@ class PersistentLyricsStorageTest {
         assertThrows(IllegalArgumentException::class.java) { ProjectStorage.projectDir(context, "00000000-0000-4000-8000-000000000002") }
     }
 
+    @Test fun corruptMetadataDoesNotBlockOtherProjectsOrOverwriteSharedCopy() {
+        val broken = ProjectStorage.createProject(context, "Broken")
+        val healthy = ProjectStorage.createProject(context, "Healthy")
+        projects += broken.name
+        projects += healthy.name
+        assertTrue(ProjectStorage.saveManual(broken, "original", 3))
+        assertTrue(ProjectStorage.saveManual(healthy, "draft", 3))
+        PersistentLyricsStorage.connect(context, tree)
+        ProjectStorage.metadataFile(broken).writeText("{")
+        assertTrue(ProjectStorage.deleteProject(context, healthy.name))
+        assertEquals(setOf(broken.name), PersistentLyricsStorage.reconcile(context, tree))
+        assertEquals("draft", ProjectStorage.loadLatest(healthy))
+        assertEquals("{", ProjectStorage.metadataFile(broken).readText())
+        assertTrue(ProjectStorage.deleteProject(context, broken.name))
+        PersistentLyricsStorage.reconcile(context, tree)
+        assertEquals("original", ProjectStorage.loadLatest(broken))
+    }
+
+    @Test fun corruptNewDraftDoesNotPreventBackupOfOtherDrafts() {
+        val broken = ProjectStorage.createProject(context, "Broken")
+        val healthy = ProjectStorage.createProject(context, "Healthy")
+        projects += broken.name
+        projects += healthy.name
+        ProjectStorage.metadataFile(broken).writeText("{")
+        assertTrue(ProjectStorage.saveManual(healthy, "new draft", 3))
+
+        assertEquals(setOf(broken.name), PersistentLyricsStorage.connect(context, tree))
+        assertTrue(ProjectStorage.deleteProject(context, healthy.name))
+        assertEquals(setOf(broken.name), PersistentLyricsStorage.reconcile(context, tree))
+        assertEquals("new draft", ProjectStorage.loadLatest(healthy))
+    }
+
     @Test fun reconciliationListsSharedProjectsOncePerPass() {
         val drafts = List(6) { index ->
             ProjectStorage.createProject(context, "Batch $index").also {

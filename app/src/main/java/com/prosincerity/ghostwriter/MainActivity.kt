@@ -91,9 +91,19 @@ private fun GhostwriterApp(
         }
     }
 
+    var skippedProjects by remember { mutableStateOf(emptySet<String>()) }
+
+    fun reportSkippedProjects(ids: Set<String>) {
+        skippedProjects = ids
+        storageError = ids.firstOrNull()?.let { id ->
+            val others = if (ids.size > 1) " and ${ids.size - 1} more" else ""
+            "Couldn't restore or back up project $id$others. Check your lyric folder before uninstalling."
+        }
+    }
+
     suspend fun refreshProjects() {
         val (ids, summaries) = withContext(Dispatchers.IO) {
-            val ids = ProjectStorage.listProjects(context)
+            val ids = ProjectStorage.listProjects(context) - skippedProjects
             val root = ProjectStorage.rootDir(context)
             ids to ids.associateWith { ProjectSummary.fromDirectory(File(root, it)) }
         }
@@ -106,7 +116,7 @@ private fun GhostwriterApp(
             val folder = withContext(Dispatchers.IO) { Settings.getPersistentLyricsFolder(context) }
             if (folder != null) {
                 try {
-                    withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, folder.toUri()) }
+                    reportSkippedProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, folder.toUri()) })
                     storageReady = true
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
@@ -134,7 +144,7 @@ private fun GhostwriterApp(
             storageError = null
             screen = Screen.Home
             try {
-                withContext(Dispatchers.IO) { PersistentLyricsStorage.connect(context, uri) }
+                reportSkippedProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.connect(context, uri) })
                 refreshProjects()
                 storageReady = true
             } catch (failure: Exception) {
