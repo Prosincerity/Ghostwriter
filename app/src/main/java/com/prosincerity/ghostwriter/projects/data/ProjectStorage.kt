@@ -8,6 +8,7 @@ import com.prosincerity.ghostwriter.projects.domain.ProjectTitleRules
 import com.prosincerity.ghostwriter.waveform.data.WaveformExtractor
 import com.prosincerity.ghostwriter.waveform.domain.checkWaveformCancelled
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.UUID
 import org.json.JSONObject
@@ -325,36 +326,38 @@ object ProjectStorage {
         require(ext in SUPPORTED_AUDIO_EXTENSIONS) { "Unsupported audio file extension" }
         val destFile = File(projectDir, "beat.$ext")
 
-        // A failed stream copy must not truncate or delete the previous beat.
-        StagedFileWriter.replace(
-            target = destFile,
-            tempFilePrefix = "beat-import-",
-            replacementFailureMessage = "Couldn't store the selected beat",
-        ) { stagedFile ->
-            copyAction(stagedFile)
-            if (!stagedFile.isFile || stagedFile.length() == 0L) {
-                throw IOException("The selected beat is empty")
+        val staged = File.createTempFile("beat-import-", ".tmp", projectDir)
+        try {
+            copyAction(staged)
+            if (!staged.isFile || staged.length() == 0L) throw IOException("The selected beat is empty")
+            FileOutputStream(staged, true).use { it.fd.sync() }
+            val updated = loadMetadata(projectDir, projectDir.name).copy(
+                beatFile = destFile.name,
+                beatOriginalName = originalName,
+                markers = emptyList(),
+            )
+            // A same-format replacement needs a rollback copy until project.json commits.
+            val previous = if (destFile.isFile) {
+                val backup = File(projectDir, ".beat-${UUID.randomUUID()}.tmp")
+                if (!destFile.renameTo(backup)) throw IOException("Couldn't retain the previous beat")
+                backup
+            } else null
+            val published = staged.renameTo(destFile)
+            if (!published || !saveMetadata(projectDir, updated)) {
+                val restored = previous?.renameTo(destFile) ?: (!published || destFile.delete())
+                if (!restored) throw IOException("Couldn't roll back the beat import")
+                if (!published) throw IOException("Couldn't store the selected beat")
+                throw IOException("Couldn't save the beat's project information")
             }
+            previous?.delete()
+        } finally {
+            staged.delete()
         }
-        beatMutationRevision++
 
-        // Remove the old format only after the new file has been copied.
+        beatMutationRevision++
         projectDir.listFiles { file -> file.isProjectBeatFile() && file != destFile }
             ?.forEach { it.delete() }
-
         invalidateBeatWaveforms(projectDir, waveformDirectory)
-
-        val currentMeta = loadMetadata(projectDir, projectDir.name)
-        val updatedMeta = currentMeta.copy(
-            beatFile = destFile.name,
-            beatOriginalName = originalName,
-            // Marker positions belong to the previous beat's timeline.
-            markers = emptyList(),
-        )
-        if (!saveMetadata(projectDir, updatedMeta)) {
-            throw IOException("Couldn't save the beat's project information")
-        }
-
         return destFile
     }
 

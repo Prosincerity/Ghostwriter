@@ -4,6 +4,7 @@ import com.prosincerity.ghostwriter.projects.data.ProjectMetadata
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -110,7 +111,7 @@ class EditorBeatImportTest {
     }
 
     @Test
-    fun metadataFailureKeepsCopiedAudioWithoutSavingTheFolder() {
+    fun metadataFailureDiscardsNewAudioWithoutSavingTheFolder() {
         val project = project()
         assertTrue(File(project, "project.json").delete())
         assertTrue(File(project, "project.json").mkdir())
@@ -122,7 +123,7 @@ class EditorBeatImportTest {
         }
 
         assertEquals("Couldn't save the beat's project information", failure.message)
-        assertEquals("audio", File(project, "beat.wav").readText())
+        assertFalse(File(project, "beat.wav").exists())
         assertEquals("metadata", File(project, "project.json/keep").readText())
     }
 

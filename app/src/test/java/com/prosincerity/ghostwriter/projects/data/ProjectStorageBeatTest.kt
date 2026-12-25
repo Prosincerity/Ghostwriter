@@ -51,7 +51,7 @@ class ProjectStorageBeatTest {
     }
 
     @Test
-    fun fileBasedImport_metadataFailureReportsErrorAndKeepsCopiedAudio() {
+    fun fileBasedImport_metadataFailureRestoresPreviousAudio() {
         val project = tempFolder.newFolder("file_import")
         val source = tempFolder.newFile("original.wav").apply { writeText("audio") }
         val copied = ProjectStorage.assignBeatToProject(project, source)
@@ -60,10 +60,37 @@ class ProjectStorageBeatTest {
         source.writeText("replacement audio")
         val result = runCatching { ProjectStorage.assignBeatToProject(project, source) }
         assertTrue(result.exceptionOrNull() is java.io.IOException)
-        assertEquals("replacement audio", copied.readText())
+        assertEquals("audio", copied.readText())
         assertEquals("metadata", File(project, "project.json/keep").readText())
     }
 
+
+    @Test
+    fun metadataFailurePreservesAudioMarkersAndWaveformAcrossFormats() {
+        for (extension in listOf("wav", "mp3")) {
+            val project = tempFolder.newFolder()
+            val old = ProjectStorage.assignBeatToProject(project, "old.wav") { it.writeText("old") }
+            val markers = listOf(WaveformMarker("Hook", 12000L))
+            val metadata = ProjectStorage.loadMetadata(project, "Track").copy(markers = markers)
+            assertTrue(ProjectStorage.saveMetadata(project, metadata))
+            val file = ProjectStorage.metadataFile(project)
+            file.appendText("trailing data")
+            val original = file.readText()
+            assertTrue(ProjectStorage.saveCachedWaveform(project, 2, intArrayOf(7, 8)))
+
+            assertThrows(java.io.IOException::class.java) {
+                ProjectStorage.assignBeatToProject(project, "new.$extension") { it.writeText("new") }
+            }
+
+            assertEquals(original, file.readText())
+            assertEquals("old", old.readText())
+            assertEquals(old, ProjectStorage.getProjectBeatFile(project))
+            assertEquals(markers, ProjectStorage.loadMetadata(project, "Track").markers)
+            assertEquals(listOf(7, 8), ProjectStorage.loadCachedWaveform(project, 2)?.toList())
+            assertFalse(project.resolve("beat.mp3").exists())
+            assertFalse(project.list()!!.any { it.endsWith(".tmp") })
+        }
+    }
 
     @Test
     fun loadOrExtractWaveform_cancelledBeforeExtractionDoesNotCreateCache() {
