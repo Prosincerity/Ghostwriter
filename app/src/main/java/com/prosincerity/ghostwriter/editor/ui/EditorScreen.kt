@@ -476,15 +476,22 @@ private fun LoadedEditor(
                 }.onFailure {
                     if (it is CancellationException) throw it
                     // The local replacement may have committed before the shared save failed.
-                    val (saved, file) = withContext(Dispatchers.IO) {
-                        val current = ProjectStorage.loadMetadata(projectDir, projectTitle)
-                        current to ProjectStorage.getProjectBeatFile(projectDir, current)
+                    val recovered = withContext(Dispatchers.IO) {
+                        try {
+                            val current = ProjectStorage.loadMetadata(projectDir, projectTitle)
+                            current to ProjectStorage.getProjectBeatFile(projectDir, current)
+                        } catch (_: java.io.IOException) {
+                            // Leave a pending local import intact for the next open.
+                            null
+                        }
                     }
                     if (importRevision != projectMutationRevision.get()) return@launch
-                    metadata = saved
-                    beatFile = file
-                    approvedLongBeatPath = null
-                    waveformRevision++
+                    if (recovered != null) {
+                        metadata = recovered.first
+                        beatFile = recovered.second
+                        approvedLongBeatPath = null
+                        waveformRevision++
+                    }
                     Toast.makeText(
                         context,
                         it.message ?: "Couldn't import the selected beat",

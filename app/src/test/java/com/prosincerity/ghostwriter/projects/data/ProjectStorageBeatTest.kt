@@ -66,6 +66,67 @@ class ProjectStorageBeatTest {
 
 
     @Test
+    fun interruptedImportBeforeMetadataCommitKeepsOriginalAudioAndMarkers() {
+        for (prepared in listOf(false, true)) {
+            val project = tempFolder.newFolder()
+            val old = ProjectStorage.assignBeatToProject(project, "old.wav") { it.writeText("old") }
+            val markers = listOf(WaveformMarker("Intro", 500L))
+            val original = ProjectStorage.loadMetadata(project, "Track").copy(markers = markers)
+            assertTrue(ProjectStorage.saveMetadata(project, original))
+            val pending = BeatImportJournal(project)
+            pending.audio.writeText("partial")
+            if (prepared) pending.prepare(original.copy(beatOriginalName = "new.wav").toJsonObject().toString())
+
+            assertEquals(markers, ProjectStorage.loadMetadata(project, "Track").markers)
+            assertEquals("old", old.readText())
+            assertEquals(setOf("beat.wav", "project.json"), project.list()!!.toSet())
+        }
+    }
+
+    @Test
+    fun committedImportResumesBeforeOrAfterAudioRenameAndIsIdempotent() {
+        for (extension in listOf("wav", "mp3")) for (published in listOf(false, true)) {
+            val project = tempFolder.newFolder()
+            ProjectStorage.assignBeatToProject(project, "old.wav") { it.writeText("old") }
+            val pending = BeatImportJournal(project)
+            val destination = project.resolve("beat.$extension")
+            val updated = ProjectMetadata("Track", beatFile = destination.name, beatOriginalName = "new.$extension")
+            val contents = updated.toJsonObject().toString(2)
+            pending.audio.writeText("new")
+            pending.prepare(contents)
+            ProjectStorage.metadataFile(project).writeText(contents)
+            if (published) assertTrue(pending.audio.renameTo(destination))
+
+            repeat(2) {
+                val restored = ProjectStorage.loadMetadata(project, "Track")
+                assertEquals(updated, restored)
+                assertEquals("new", ProjectStorage.getProjectBeatFile(project, restored)!!.readText())
+                assertEquals(setOf(destination.name, "project.json"), project.list()!!.toSet())
+            }
+        }
+    }
+
+    @Test
+    fun blockedPublicationRetainsPendingAudioUntilRetry() {
+        val project = tempFolder.newFolder()
+        val pending = BeatImportJournal(project)
+        val destination = project.resolve("beat.wav").apply { mkdir() }
+        val contents = ProjectMetadata("Track", beatFile = "beat.wav").toJsonObject().toString()
+        pending.audio.writeText("new")
+        pending.prepare(contents)
+        ProjectStorage.metadataFile(project).writeText(contents)
+
+        assertTrue(destination.isDirectory)
+        assertTrue(pending.exists)
+        assertThrows(java.io.IOException::class.java) { ProjectStorage.recoverBeatImport(project) }
+        assertTrue(pending.exists)
+        assertTrue(destination.delete())
+        ProjectStorage.recoverBeatImport(project)
+        assertEquals("new", destination.readText())
+        assertFalse(pending.exists)
+    }
+
+    @Test
     fun metadataFailurePreservesAudioMarkersAndWaveformAcrossFormats() {
         for (extension in listOf("wav", "mp3")) {
             val project = tempFolder.newFolder()

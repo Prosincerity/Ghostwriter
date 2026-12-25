@@ -71,6 +71,30 @@ class PersistentLyricsStorageTest {
         assertThrows(IllegalArgumentException::class.java) { ProjectStorage.projectDir(context, "00000000-0000-4000-8000-000000000002") }
     }
 
+    @Test fun reconciliationPublishesCommittedBeatBeforeBackingUpMetadata() {
+        val project = ProjectStorage.createProject(context, "Interrupted import")
+        projects += project.name
+        assertTrue(ProjectStorage.saveManual(project, "lyrics", 3))
+        val beat = ProjectStorage.assignBeatToProject(project, "old.wav") { it.writeText("old") }
+        PersistentLyricsStorage.connect(context, tree)
+        val journal = BeatImportJournal(project)
+        val updated = ProjectStorage.loadMetadata(project, "Track").copy(beatOriginalName = "new.wav")
+        val contents = updated.toJsonObject().toString(2)
+        journal.audio.writeText("new")
+        journal.prepare(contents)
+        ProjectStorage.metadataFile(project).writeText(contents)
+
+        val result = PersistentLyricsStorage.reconcile(context, tree)
+        assertFalse(project.name in result.unavailable)
+        assertFalse(project.name in result.backups.failed)
+        assertEquals("new", beat.readText())
+        assertFalse(journal.exists)
+        assertTrue(ProjectStorage.deleteProject(context, project.name))
+        PersistentLyricsStorage.reconcile(context, tree)
+        assertEquals("new.wav", ProjectStorage.loadMetadata(project, "Track").beatOriginalName)
+        assertEquals("lyrics", ProjectStorage.loadLatest(project))
+    }
+
     @Test fun legacyFailureStillBacksUpHealthyProjects() {
         val root = ProjectStorage.rootDir(context)
         val broken = java.io.File(root, "Broken-$scope").apply { check(mkdir()) }

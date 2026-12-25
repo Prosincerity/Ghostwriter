@@ -76,6 +76,12 @@ Reopening a project uses its pending
 draft until the write completes. `EditorLyricsSession` rejects stale writes after
 its final exit save. `StagedFileWriter` syncs a complete temporary file before
 renaming it over the destination.
+
+Beat imports sync the new audio before recording the intended metadata in
+`.beat-import.json`. Replacing `project.json` commits the import. On restart
+the app finishes publishing the staged audio if the metadata matches, or
+keeps the previous beat if the commit never happened.
+
 Stopping the activity requests a save of the latest lyrics without closing the
 editor session, so switching apps does not have to wait for the autosave timer.
 Display reads tolerate missing or damaged metadata. Migration, metadata writes,
@@ -180,6 +186,4 @@ the saved spacing remains available for other alignments.
 ## Known limitations
 
 - Navigation resets after process death; rotation uses `configChanges`.
-- Beat replacement and metadata updates are separate writes; a metadata failure
-  can leave copied audio paired with old metadata.
 - Waveform extraction has no percentage progress.

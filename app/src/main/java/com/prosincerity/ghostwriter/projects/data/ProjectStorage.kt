@@ -242,6 +242,7 @@ object ProjectStorage {
     }
 
     fun loadMetadata(projectDir: File, fallbackTitle: String): ProjectMetadata {
+        recoverBeatImport(projectDir)
         val title = if (isProjectId(fallbackTitle)) "Untitled" else fallbackTitle
         val contents = runCatching { metadataFile(projectDir).readText() }.getOrNull()
             ?: return ProjectMetadata(title = title)
@@ -250,6 +251,7 @@ object ProjectStorage {
 
     /** Missing legacy information is allowed; existing unreadable data must not be replaced. */
     internal fun readMetadataJson(projectDir: File): JSONObject? {
+        recoverBeatImport(projectDir)
         val file = metadataFile(projectDir)
         if (!file.exists()) return null
         return try {
@@ -274,12 +276,14 @@ object ProjectStorage {
         runCatching {
             val file = metadataFile(projectDir)
             readMetadataJson(projectDir)
-            val updated = metadata.copy(
-                updatedAt = now(),
-                version = maxOf(metadata.version, ProjectMetadata.CURRENT_VERSION),
-            )
-            StagedFileWriter.writeText(file, updated.toJsonObject().toString(2))
+            StagedFileWriter.writeText(file, metadataForSave(metadata, now()))
         }.isSuccess
+
+    private fun metadataForSave(metadata: ProjectMetadata, now: Long): String =
+        metadata.copy(
+            updatedAt = now,
+            version = maxOf(metadata.version, ProjectMetadata.CURRENT_VERSION),
+        ).toJsonObject().toString(2)
 
     val SUPPORTED_AUDIO_EXTENSIONS: Set<String> = setOf("mp3", "wav", "ogg", "flac", "m4a", "aac")
 
@@ -298,10 +302,7 @@ object ProjectStorage {
         return projectDir.listFiles { file -> file.isProjectBeatFile() }?.firstOrNull()
     }
 
-    /**
-     * Replace the project beat with [sourceFile]. A metadata failure after replacement leaves the
-     * new audio on disk.
-     */
+    /** Replace the project beat with [sourceFile] after committing its metadata. */
     @Synchronized
     fun assignBeatToProject(
         projectDir: File,
@@ -326,39 +327,54 @@ object ProjectStorage {
         require(ext in SUPPORTED_AUDIO_EXTENSIONS) { "Unsupported audio file extension" }
         val destFile = File(projectDir, "beat.$ext")
 
-        val staged = File.createTempFile("beat-import-", ".tmp", projectDir)
+        val updated = loadMetadata(projectDir, projectDir.name).copy(
+            beatFile = destFile.name,
+            beatOriginalName = originalName,
+            markers = emptyList(),
+        )
         try {
-            copyAction(staged)
-            if (!staged.isFile || staged.length() == 0L) throw IOException("The selected beat is empty")
-            FileOutputStream(staged, true).use { it.fd.sync() }
-            val updated = loadMetadata(projectDir, projectDir.name).copy(
-                beatFile = destFile.name,
-                beatOriginalName = originalName,
-                markers = emptyList(),
-            )
-            // A same-format replacement needs a rollback copy until project.json commits.
-            val previous = if (destFile.isFile) {
-                val backup = File(projectDir, ".beat-${UUID.randomUUID()}.tmp")
-                if (!destFile.renameTo(backup)) throw IOException("Couldn't retain the previous beat")
-                backup
-            } else null
-            val published = staged.renameTo(destFile)
-            if (!published || !saveMetadata(projectDir, updated)) {
-                val restored = previous?.renameTo(destFile) ?: (!published || destFile.delete())
-                if (!restored) throw IOException("Couldn't roll back the beat import")
-                if (!published) throw IOException("Couldn't store the selected beat")
-                throw IOException("Couldn't save the beat's project information")
-            }
-            previous?.delete()
-        } finally {
-            staged.delete()
+            readMetadataJson(projectDir)
+        } catch (failure: IOException) {
+            throw IOException("Couldn't save the beat's project information", failure)
         }
-
-        beatMutationRevision++
-        projectDir.listFiles { file -> file.isProjectBeatFile() && file != destFile }
-            ?.forEach { it.delete() }
-        invalidateBeatWaveforms(projectDir, waveformDirectory)
+        if (destFile.isDirectory) throw IOException("Couldn't store the selected beat")
+        val pending = BeatImportJournal(projectDir)
+        try {
+            copyAction(pending.audio)
+            if (!pending.audio.isFile || pending.audio.length() == 0L) throw IOException("The selected beat is empty")
+            FileOutputStream(pending.audio, true).use { it.fd.sync() }
+            try {
+                // An unchanged assignment can be imported twice in the same millisecond.
+                val now = System.currentTimeMillis()
+                val contents = metadataForSave(updated, if (updated.updatedAt == now) now + 1 else now)
+                invalidateBeatWaveforms(projectDir, waveformDirectory)
+                pending.prepare(contents)
+                StagedFileWriter.writeText(metadataFile(projectDir), contents)
+            } catch (failure: IOException) {
+                throw IOException("Couldn't save the beat's project information", failure)
+            }
+        } catch (failure: Exception) {
+            pending.discard()
+            throw failure
+        }
+        recoverBeatImport(projectDir)
         return destFile
+    }
+
+    /** Finish a committed import before archive recovery or editing can change project.json. */
+    @Synchronized
+    internal fun recoverBeatImport(projectDir: File) {
+        val pending = BeatImportJournal(projectDir)
+        if (!pending.exists) {
+            // A process killed during the stream copy never published a record.
+            if (pending.audio.isFile) pending.audio.delete()
+            return
+        }
+        val destination = pending.publish(metadataFile(projectDir)) ?: return
+        beatMutationRevision++
+        projectDir.listFiles { file -> file.isProjectBeatFile() && file != destination }
+            ?.forEach { it.delete() }
+        pending.clear()
     }
 
     /**
@@ -372,6 +388,7 @@ object ProjectStorage {
     ): ProjectMetadata {
         val metadataFile = metadataFile(projectDir)
         val previousMetadata = synchronized(this) {
+            recoverBeatImport(projectDir)
             val previous = if (metadataFile.exists()) metadataFile.readBytes() else null
             val updated = loadMetadata(projectDir, projectDir.name).copy(
                 beatFile = null,

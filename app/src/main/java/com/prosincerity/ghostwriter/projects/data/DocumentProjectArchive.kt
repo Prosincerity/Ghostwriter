@@ -227,6 +227,7 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         val latest = saved.firstOrNull()?.snapshot
         val project = File(localRoot, entry.name)
         return synchronized(ProjectStorage) {
+            ProjectStorage.recoverBeatImport(project)
             // An actual empty draft still has a lyric file. Missing files
             // must recover rather than become a new blank shared save.
             val missingLyrics = project.isDirectory &&
