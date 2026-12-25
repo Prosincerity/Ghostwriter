@@ -13,11 +13,29 @@ class ProjectIdentityTest {
         val metadata = File(legacy, "project.json").apply { writeText("{broken metadata") }
         File(legacy, "Legacy song.txt").writeText("Retained lyrics")
 
-        assertThrows(java.io.IOException::class.java) { ProjectStorage.migrateLegacyProjects(root) }
+        assertEquals(setOf(legacy.name), ProjectStorage.migrateLegacyProjects(root))
 
         assertEquals("{broken metadata", metadata.readText())
         assertEquals("Retained lyrics", File(legacy, "Legacy song.txt").readText())
         assertEquals(listOf("Legacy song"), root.list()!!.toList())
+    }
+
+    @Test fun brokenLegacyFolderDoesNotBlockCurrentProjectsOrMigrationAndCanBeRetried() {
+        val root = temporaryFolder.newFolder()
+        val current = ProjectStorage.createProjectDirectory(root, "Current")
+        val bad = File(root, "Broken").apply { mkdir() }
+        val metadata = File(bad, "project.json").apply { writeText("{") }
+        File(root, "Healthy").mkdir()
+
+        assertEquals(setOf("Broken"), ProjectStorage.migrateLegacyProjects(root))
+        val ids = ProjectStorage.currentProjectIds(root)
+        assertEquals(2, ids.size)
+        assertTrue(current.name in ids)
+        assertEquals("{", metadata.readText())
+        metadata.writeText("{}")
+        repeat(2) { assertTrue(ProjectStorage.migrateLegacyProjects(root).isEmpty()) }
+        assertEquals(3, ProjectStorage.currentProjectIds(root).size)
+        assertTrue(ProjectStorage.currentProjectIds(root).containsAll(ids))
     }
 
     @get:Rule val temporaryFolder = TemporaryFolder()
@@ -124,7 +142,7 @@ class ProjectIdentityTest {
         File(legacy, "Original.txt").writeText("lyrics")
         File(legacy, "project.json").mkdir()
         File(legacy, "project.json/keep").writeText("metadata")
-        assertThrows(Exception::class.java) { ProjectStorage.migrateLegacyProjects(temporaryFolder.root) }
+        assertEquals(setOf(legacy.name), ProjectStorage.migrateLegacyProjects(temporaryFolder.root))
         assertTrue(legacy.isDirectory)
         assertEquals("lyrics", File(legacy, "Original.txt").readText())
         assertEquals(listOf("Original"), temporaryFolder.root.list()!!.toList())

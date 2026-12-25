@@ -71,6 +71,34 @@ class PersistentLyricsStorageTest {
         assertThrows(IllegalArgumentException::class.java) { ProjectStorage.projectDir(context, "00000000-0000-4000-8000-000000000002") }
     }
 
+    @Test fun legacyFailureStillBacksUpHealthyProjects() {
+        val root = ProjectStorage.rootDir(context)
+        val broken = java.io.File(root, "Broken-$scope").apply { check(mkdir()) }
+        val healthy = java.io.File(root, "Healthy-$scope").apply { check(mkdir()) }
+        val current = ProjectStorage.createProject(context, "Current")
+        projects += current.name
+        try {
+            ProjectStorage.metadataFile(broken).writeText("{")
+            healthy.resolve("autosave1.txt").writeText("legacy")
+            assertTrue(ProjectStorage.saveManual(current, "current", 3))
+            val failures = PersistentLyricsStorage.connect(context, tree)
+            val migrated = ProjectStorage.currentProjectIds(root).single {
+                ProjectStorage.loadMetadata(root.resolve(it), it).title == healthy.name
+            }
+            projects += migrated
+            assertEquals(setOf(broken.name), failures)
+            assertTrue(ProjectStorage.deleteProject(context, migrated))
+            assertTrue(ProjectStorage.deleteProject(context, current.name))
+            PersistentLyricsStorage.reconcile(context, tree)
+            assertEquals("legacy", ProjectStorage.loadLatest(root.resolve(migrated)))
+            assertEquals("current", ProjectStorage.loadLatest(current))
+            assertEquals("{", ProjectStorage.metadataFile(broken).readText())
+        } finally {
+            broken.deleteRecursively()
+            healthy.deleteRecursively()
+        }
+    }
+
     @Test fun corruptMetadataDoesNotBlockOtherProjectsOrOverwriteSharedCopy() {
         val broken = ProjectStorage.createProject(context, "Broken")
         val healthy = ProjectStorage.createProject(context, "Healthy")

@@ -103,8 +103,8 @@ private fun GhostwriterApp(
 
     suspend fun refreshProjects() {
         val (ids, summaries) = withContext(Dispatchers.IO) {
-            val ids = ProjectStorage.listProjects(context) - skippedProjects
             val root = ProjectStorage.rootDir(context)
+            val ids = ProjectStorage.currentProjectIds(root) - skippedProjects
             ids to ids.associateWith { ProjectSummary.fromDirectory(File(root, it)) }
         }
         projectSummaries = summaries
@@ -122,6 +122,10 @@ private fun GhostwriterApp(
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
                     storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
                 }
+            } else {
+                reportSkippedProjects(withContext(Dispatchers.IO) {
+                    ProjectStorage.migrateLegacyProjects(ProjectStorage.rootDir(context))
+                })
             }
             refreshProjects()
         } catch (failure: Exception) {

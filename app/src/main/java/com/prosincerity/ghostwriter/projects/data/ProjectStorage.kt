@@ -44,7 +44,13 @@ object ProjectStorage {
     fun listProjects(context: Context): List<String> {
         val root = rootDir(context)
         migrateLegacyProjects(root)
-        val directories = root.listFiles { f -> f.isDirectory && isProjectId(f.name) }.orEmpty()
+        return currentProjectIds(root)
+    }
+
+    @Synchronized
+    internal fun currentProjectIds(root: File): List<String> {
+        val directories = root.listFiles { f -> f.isDirectory && isProjectId(f.name) }
+            ?: throw IOException("Couldn't list local projects")
         // Old releases kept this regenerable cache alongside backed-up project data.
         directories.forEach { WaveformCache.invalidate(it) }
         return directories.map { it.name }.sorted()
@@ -69,26 +75,38 @@ object ProjectStorage {
 
     /** Convert old title folders once; keep every lyric/beat file and snapshot age. */
     @Synchronized
-    internal fun migrateLegacyProjects(root: File) {
-        root.listFiles { file -> file.isDirectory && !file.name.startsWith(".") && !isProjectId(file.name) }
-            ?.forEach { source ->
-                val metadata = loadMetadata(source, source.name)
-                val destination = File(root, UUID.randomUUID().toString())
-                // Persist the display title before changing its fallback folder name.
-                // A failed migration leaves the original directory available for retry.
-                val json = readMetadataJson(source) ?: metadata.toJsonObject()
-                json.put("title", metadata.title)
-                // Freeze old missing timestamps once; otherwise the tolerant
-                // reader invents new times on every shared save/checkpoint.
-                val metadataTime = metadataFile(source).lastModified().takeIf { it > 0L }
-                    ?: source.lastModified()
-                if (!json.has("createdAt")) json.put("createdAt", metadataTime)
-                if (!json.has("updatedAt")) json.put("updatedAt", maxOf(metadataTime,
-                    source.listFiles { it.isFile && it.extension == "txt" }
-                        ?.maxOfOrNull { it.lastModified() } ?: 0L))
-                StagedFileWriter.writeText(metadataFile(source), json.toString(2))
-                if (!source.renameTo(destination)) throw IOException("Couldn't migrate ${source.name}")
+    internal fun migrateLegacyProjects(root: File): Set<String> {
+        val sources = root.listFiles { file ->
+            file.isDirectory && !file.name.startsWith(".") && !isProjectId(file.name)
+        } ?: throw IOException("Couldn't list local projects")
+        val failures = linkedSetOf<String>()
+        for (source in sources) {
+            try {
+                migrateLegacyProject(source)
+            } catch (_: IOException) {
+                failures.add(source.name)
             }
+        }
+        return failures
+    }
+
+    private fun migrateLegacyProject(source: File) {
+        val metadata = loadMetadata(source, source.name)
+        val destination = File(source.parentFile, UUID.randomUUID().toString())
+        // Persist the display title before changing its fallback folder name.
+        // A failed migration leaves the original directory available for retry.
+        val json = readMetadataJson(source) ?: metadata.toJsonObject()
+        json.put("title", metadata.title)
+        // Freeze old missing timestamps once; otherwise the tolerant
+        // reader invents new times on every shared save/checkpoint.
+        val metadataTime = metadataFile(source).lastModified().takeIf { it > 0L }
+            ?: source.lastModified()
+        if (!json.has("createdAt")) json.put("createdAt", metadataTime)
+        if (!json.has("updatedAt")) json.put("updatedAt", maxOf(metadataTime,
+            source.listFiles { it.isFile && it.extension == "txt" }
+                ?.maxOfOrNull { it.lastModified() } ?: 0L))
+        StagedFileWriter.writeText(metadataFile(source), json.toString(2))
+        if (!source.renameTo(destination)) throw IOException("Couldn't migrate ${source.name}")
     }
 
     private fun findProjectDirectory(context: Context, projectId: String): File? {
