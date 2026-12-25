@@ -61,6 +61,20 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Local draft").assertIsEnabled()
     }
 
+    @Test fun failedBackupAllowsOpeningDraftAndReconnecting() {
+        var opened = false
+        var selected = false
+        composeRule.setContent {
+            GhostwriterTheme {
+                HomeScreen(listOf("Local draft"), {}, { opened = true }, {}, { _, _ -> }, {},
+                    onChooseLyricsFolder = { selected = true }, storageError = "Not backed up: Local draft")
+            }
+        }
+        composeRule.onNodeWithText("Local draft").performClick()
+        composeRule.onNodeWithText("Reconnect folder").performClick()
+        composeRule.runOnIdle { assertTrue(opened && selected) }
+    }
+
     @Test fun folderSelection_isCenteredBelowThePromptAndDisappearsWhenReady() {
         var selected = false
         var settings = false

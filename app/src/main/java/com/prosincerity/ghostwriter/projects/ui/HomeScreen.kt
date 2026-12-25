@@ -128,6 +128,9 @@ internal fun HomeScreen(
                 ) {
                     storageError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (lyricsFolderReady && !storageLoading) {
+                            TextButton(onClick = onChooseLyricsFolder) { Text("Reconnect folder") }
+                        }
                     }
                     if (storageLoading) {
                         Row(verticalAlignment = Alignment.CenterVertically) {

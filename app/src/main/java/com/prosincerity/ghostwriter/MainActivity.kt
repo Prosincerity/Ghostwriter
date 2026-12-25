@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.net.toUri
 import com.prosincerity.ghostwriter.projects.data.PersistentLyricsStorage
+import com.prosincerity.ghostwriter.projects.data.Reconciliation
 import com.prosincerity.ghostwriter.settings.Settings
 import com.prosincerity.ghostwriter.projects.data.ProjectStorage
 import com.prosincerity.ghostwriter.projects.data.ProjectSummary
@@ -93,19 +94,23 @@ private fun GhostwriterApp(
 
     var skippedProjects by remember { mutableStateOf(emptySet<String>()) }
 
-    fun reportSkippedProjects(ids: Set<String>) {
-        skippedProjects = ids
-        storageError = ids.firstOrNull()?.let { id ->
-            val others = if (ids.size > 1) " and ${ids.size - 1} more" else ""
-            "Couldn't restore or back up project $id$others. Check your lyric folder before uninstalling."
-        }
-    }
-
-    suspend fun refreshProjects() {
+    suspend fun refreshProjects(result: Reconciliation? = null) {
+        if (result != null) skippedProjects = result.unavailable
         val (ids, summaries) = withContext(Dispatchers.IO) {
             val root = ProjectStorage.rootDir(context)
             val ids = ProjectStorage.currentProjectIds(root) - skippedProjects
             ids to ids.associateWith { ProjectSummary.fromDirectory(File(root, it)) }
+        }
+        if (result != null) {
+            storageError = buildList {
+                if (result.unavailable.isNotEmpty()) {
+                    add("Couldn't load: ${result.unavailable.joinToString(limit = 3)}.")
+                }
+                if (result.backups.failed.isNotEmpty()) {
+                    val titles = result.backups.failed.joinToString(limit = 3) { summaries[it]?.title ?: it }
+                    add("Not backed up: $titles. Local drafts kept. Reconnect before uninstalling.")
+                }
+            }.joinToString(" ").ifEmpty { null }
         }
         projectSummaries = summaries
         projects = ids
@@ -116,18 +121,18 @@ private fun GhostwriterApp(
             val folder = withContext(Dispatchers.IO) { Settings.getPersistentLyricsFolder(context) }
             if (folder != null) {
                 try {
-                    reportSkippedProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, folder.toUri()) })
+                    refreshProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, folder.toUri()) })
                     storageReady = true
                 } catch (failure: Exception) {
                     if (failure is kotlinx.coroutines.CancellationException) throw failure
+                    refreshProjects()
                     storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
                 }
             } else {
-                reportSkippedProjects(withContext(Dispatchers.IO) {
-                    ProjectStorage.migrateLegacyProjects(ProjectStorage.rootDir(context))
+                refreshProjects(withContext(Dispatchers.IO) {
+                    Reconciliation(ProjectStorage.migrateLegacyProjects(ProjectStorage.rootDir(context)))
                 })
             }
-            refreshProjects()
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
             storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
@@ -148,12 +153,10 @@ private fun GhostwriterApp(
             storageError = null
             screen = Screen.Home
             try {
-                reportSkippedProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.connect(context, uri) })
-                refreshProjects()
+                refreshProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.connect(context, uri) })
                 storageReady = true
             } catch (failure: Exception) {
                 if (failure is kotlinx.coroutines.CancellationException) throw failure
-                storageReady = false
                 storageError = "Couldn't save to this folder. Choose a writable folder on your device. Local drafts have been kept."
             } finally {
                 storageLoading = false

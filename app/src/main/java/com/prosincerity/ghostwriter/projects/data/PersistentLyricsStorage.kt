@@ -8,29 +8,39 @@ import android.net.Uri
 import java.io.File
 import java.io.IOException
 
+internal data class BackupResult(val failed: Set<String> = emptySet(), val written: Int = 0)
+
+internal data class Reconciliation(
+    val unavailable: Set<String>,
+    val backups: BackupResult = BackupResult(),
+)
+
 /** Coordinates the shared lyric archive and local working copies under one save monitor. */
 internal object PersistentLyricsStorage {
     @Synchronized
-    fun connect(context: Context, uri: Uri): Set<String> {
+    fun connect(context: Context, uri: Uri): Reconciliation {
         context.contentResolver.takePersistableUriPermission(uri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val failures = reconcile(context, uri)
+        val result = reconcile(context, uri)
+        if (result.backups.failed.isNotEmpty() && result.backups.written == 0) {
+            throw IOException("Couldn't write any updated projects to the selected folder")
+        }
         if (!Settings.setPersistentLyricsFolder(context, uri.toString())) {
             throw IOException("Couldn't remember the lyric folder")
         }
-        return failures
+        return result
     }
 
     @Synchronized
-    fun reconcile(context: Context, uri: Uri): Set<String> {
+    fun reconcile(context: Context, uri: Uri): Reconciliation {
         // Legacy projects migrate before merging so every archive path has a stable ID.
         val root = ProjectStorage.rootDir(context)
         val failures = ProjectStorage.migrateLegacyProjects(root).toMutableSet()
         val archive = DocumentProjectArchive(context, uri)
         archive.restore(root, failures)
         val projects = ProjectStorage.currentProjectIds(root).map { File(root, it) }
-        archive.saveAll(projects, Settings.getAutosaveCount(context), failures)
-        return failures
+        val backups = archive.saveAll(projects, Settings.getAutosaveCount(context), failures)
+        return Reconciliation(failures, backups)
     }
 
     @Synchronized

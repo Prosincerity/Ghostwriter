@@ -119,30 +119,45 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         }
     }
 
-    fun saveAll(projects: List<File>, keepCount: Int, failures: MutableSet<String>? = null) {
-        if (projects.isEmpty()) return
-        val entries = children(root).asReversed().associateBy { it.name } // First match wins, as in directory().
+    fun saveAll(projects: List<File>, keepCount: Int, unavailable: MutableSet<String>): BackupResult {
+        if (projects.isEmpty()) return BackupResult()
+        require(keepCount in Settings.COUNT_OPTIONS)
+        val entries = children(root).asReversed().associateBy { it.name }
+        val failed = linkedSetOf<String>()
+        var written = 0
         for (project in projects) {
-            reconcileProject(project.name, failures) {
-                save(project, keepCount) { directory(root, project.name, entries[project.name]) }
+            require(ProjectStorage.isProjectId(project.name))
+            // Never upload an incomplete restore. Only a failed local read makes a draft unavailable.
+            reconcileProject(project.name, unavailable) {
+                val current = synchronized(ProjectStorage) { workingCopy(project) }
+                reconcileProject(project.name, failed) {
+                    val target = directory(root, project.name, entries[project.name])
+                    if (save(project, keepCount, current, target)) written++
+                }
             }
         }
+        return BackupResult(failed, written)
     }
 
-    fun save(project: File, keepCount: Int) =
-        save(project, keepCount) { directory(root, project.name) }
-
-    private fun save(project: File, keepCount: Int, resolveDirectory: () -> Uri) {
+    fun save(project: File, keepCount: Int) {
+        val current = synchronized(ProjectStorage) { workingCopy(project) }
         require(ProjectStorage.isProjectId(project.name))
         require(keepCount in Settings.COUNT_OPTIONS)
-        val current = synchronized(ProjectStorage) { workingCopy(project) }
-        val directory = resolveDirectory()
+        save(project, keepCount, current, directory(root, project.name))
+    }
+
+    private fun save(
+        project: File,
+        keepCount: Int,
+        current: PersistentProjectSnapshot,
+        directory: Uri,
+    ): Boolean {
         val previous = snapshots(directory, project.name)
         val latest = previous.firstOrNull()?.snapshot
         if (latest?.metadata == current.metadata && latest.lyrics == current.lyrics) {
             rememberSave(project, latest)
             prune(previous, keepCount)
-            return
+            return false
         }
         val snapshot = current.copy(savedAt = maxOf(System.currentTimeMillis(), (latest?.savedAt ?: 0L) + 1L))
         val uri = DocumentsContract.createDocument(resolver, directory, "application/json", "snapshot-${UUID.randomUUID()}.json")
@@ -166,6 +181,7 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
         // Verify the new snapshot before pruning. It counts toward the retention limit.
         rememberSave(project, snapshot)
         prune(previous, keepCount - 1)
+        return true
     }
 
     private fun prune(saved: List<Saved>, keep: Int) {

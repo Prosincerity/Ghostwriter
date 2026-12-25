@@ -86,7 +86,7 @@ class PersistentLyricsStorageTest {
                 ProjectStorage.loadMetadata(root.resolve(it), it).title == healthy.name
             }
             projects += migrated
-            assertEquals(setOf(broken.name), failures)
+            assertEquals(setOf(broken.name), failures.unavailable)
             assertTrue(ProjectStorage.deleteProject(context, migrated))
             assertTrue(ProjectStorage.deleteProject(context, current.name))
             PersistentLyricsStorage.reconcile(context, tree)
@@ -109,7 +109,7 @@ class PersistentLyricsStorageTest {
         PersistentLyricsStorage.connect(context, tree)
         ProjectStorage.metadataFile(broken).writeText("{")
         assertTrue(ProjectStorage.deleteProject(context, healthy.name))
-        assertEquals(setOf(broken.name), PersistentLyricsStorage.reconcile(context, tree))
+        assertEquals(setOf(broken.name), PersistentLyricsStorage.reconcile(context, tree).unavailable)
         assertEquals("draft", ProjectStorage.loadLatest(healthy))
         assertEquals("{", ProjectStorage.metadataFile(broken).readText())
         assertTrue(ProjectStorage.deleteProject(context, broken.name))
@@ -125,9 +125,9 @@ class PersistentLyricsStorageTest {
         ProjectStorage.metadataFile(broken).writeText("{")
         assertTrue(ProjectStorage.saveManual(healthy, "new draft", 3))
 
-        assertEquals(setOf(broken.name), PersistentLyricsStorage.connect(context, tree))
+        assertEquals(setOf(broken.name), PersistentLyricsStorage.connect(context, tree).unavailable)
         assertTrue(ProjectStorage.deleteProject(context, healthy.name))
-        assertEquals(setOf(broken.name), PersistentLyricsStorage.reconcile(context, tree))
+        assertEquals(setOf(broken.name), PersistentLyricsStorage.reconcile(context, tree).unavailable)
         assertEquals("new draft", ProjectStorage.loadLatest(healthy))
     }
 
@@ -161,6 +161,28 @@ class PersistentLyricsStorageTest {
         context.contentResolver.call(provider, "fault", scope, Bundle().apply { putString("kind", "delete") })
         assertFalse(PersistentLyricsStorage.delete(context, project.name))
         assertEquals("local draft", ProjectStorage.loadLatest(project))
+    }
+
+    @Test fun failedBackupsKeepReadableDraftsAndPreviousFolderUntilRetry() {
+        val draft = ProjectStorage.createProject(context, "Local")
+        projects += draft.name
+        assertTrue(ProjectStorage.saveManual(draft, "latest", 3))
+        fun failWrites(enabled: Boolean) {
+            context.contentResolver.call(provider, "failWrites", scope, Bundle().apply { putBoolean("enabled", enabled) })
+        }
+        failWrites(true)
+        val result = PersistentLyricsStorage.reconcile(context, tree)
+        assertTrue(draft.name in result.backups.failed)
+        assertFalse(draft.name in result.unavailable)
+        assertEquals("latest", ProjectStorage.loadLatest(draft))
+        assertThrows(IOException::class.java) { PersistentLyricsStorage.connect(context, tree) }
+        assertEquals(originalFolder, Settings.getPersistentLyricsFolder(context))
+
+        failWrites(false)
+        assertTrue(PersistentLyricsStorage.connect(context, tree).backups.failed.isEmpty())
+        assertTrue(ProjectStorage.deleteProject(context, draft.name))
+        PersistentLyricsStorage.reconcile(context, tree)
+        assertEquals("latest", ProjectStorage.loadLatest(draft))
     }
 
     @Test fun failedPreferenceCommitDoesNotReportAConnectedFolder() {
