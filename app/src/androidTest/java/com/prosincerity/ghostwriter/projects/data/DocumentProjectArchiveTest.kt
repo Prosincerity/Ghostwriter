@@ -501,6 +501,30 @@ class DocumentProjectArchiveTest {
         assertEquals("newer local", ProjectStorage.loadLatest(File(localRoot, project.name)))
     }
 
+    @Test fun temporaryReadFailureCannotPromoteAnOlderWorkingCopy() {
+        val project = ProjectStorage.createProjectDirectory(localRoot, "song")
+        draft(project, "older local copy")
+        archive.save(project, 3)
+        val old = localRoot.resolve(".app-backup")
+        assertTrue(project.copyRecursively(old))
+        draft(project, "latest shared lyrics")
+        archive.save(project, 3)
+        val originals = savedFiles(project.name).toSet()
+        assertTrue(project.deleteRecursively())
+        assertTrue(old.renameTo(project))
+
+        val unavailable = mutableSetOf<String>()
+        fault("read")
+        archive.restore(localRoot, unavailable)
+        fault(null)
+        archive.saveAll(listOf(project), 3, unavailable)
+
+        assertEquals(originals, savedFiles(project.name).toSet())
+        assertEquals(setOf(project.name), unavailable)
+        assertEquals(1, archive.restore(localRoot))
+        assertEquals("latest shared lyrics", ProjectStorage.loadLatest(project))
+    }
+
     @Test fun restoringOldAppDataUsesTheSharedSaveEvenIfFileTimesWereReset() {
         val project = ProjectStorage.createProjectDirectory(localRoot, "song")
         draft(project, "older app backup"); archive.save(project, 3)

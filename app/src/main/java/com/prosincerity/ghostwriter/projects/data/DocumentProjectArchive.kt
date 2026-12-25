@@ -82,13 +82,11 @@ internal class DocumentProjectArchive(context: Context, private val treeUri: Uri
     private fun snapshots(directory: Uri, projectId: String): List<Saved> = children(directory)
         .filter { !it.directory && it.name.startsWith("snapshot-") && it.name.endsWith(".json") }
         .mapNotNull { entry ->
-            // Unreadable/incomplete saves are skipped so older intact lyrics can recover.
-            val snapshot = runCatching {
-                resolver.openInputStream(entry.uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
-                    PersistentProjectSnapshot.decode(reader.readText(), projectId)
-                }
-            }.getOrNull()
-            snapshot?.let { Saved(entry, it) }
+            // Invalid contents can fall back to an older save. A provider read failure
+            // leaves the latest revision unknown, so stop this project before any upload.
+            val contents = resolver.openInputStream(entry.uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                ?: throw IOException("Couldn't read the lyric save")
+            PersistentProjectSnapshot.decode(contents, projectId)?.let { Saved(entry, it) }
         }.sortedByDescending { it.snapshot.savedAt }
 
     private val archiveKey: String get() = "${root.authority}/${DocumentsContract.getDocumentId(root)}"
