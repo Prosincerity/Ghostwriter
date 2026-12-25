@@ -48,7 +48,21 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private enum class InstalledSource { MISSING, UNUSABLE, OUTDATED, CURRENT }
+private enum class InstalledSource { MISSING, UNREADABLE, UNUSABLE, OUTDATED, CURRENT }
+
+private fun DictionaryInstaller.localStatus(language: String, source: DictionarySource): InstalledSource =
+    try {
+        when {
+            installedDatabase(language, source) != null -> InstalledSource.CURRENT
+            availableDatabase(language, source) != null -> InstalledSource.OUTDATED
+            hasStoredDictionary(language, source) -> InstalledSource.UNUSABLE
+            else -> InstalledSource.MISSING
+        }
+    } catch (_: java.io.IOException) {
+        InstalledSource.UNREADABLE
+    } catch (_: SecurityException) {
+        InstalledSource.UNREADABLE
+    }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,12 +111,7 @@ internal fun DictionaryDownloads(installer: DictionaryInstaller, modifier: Modif
         buildMap {
             for (language in installer.release.languages.keys) {
                 for (source in DictionarySource.entries) {
-                    put(language to source, when {
-                        installer.installedDatabase(language, source) != null -> InstalledSource.CURRENT
-                        installer.availableDatabase(language, source) != null -> InstalledSource.OUTDATED
-                        installer.hasStoredDictionary(language, source) -> InstalledSource.UNUSABLE
-                        else -> InstalledSource.MISSING
-                    })
+                    put(language to source, installer.localStatus(language, source))
                 }
             }
         }
@@ -113,11 +122,14 @@ internal fun DictionaryDownloads(installer: DictionaryInstaller, modifier: Modif
         releaseError = null
         try {
             release = installer.refreshRelease()
-            installed.putAll(installedStatus())
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
             releaseError = failure.message ?: "Unknown error"
+        }
+        try {
+            // A retry can recover local storage even when the network is unavailable.
+            installed.putAll(installedStatus())
         } finally {
             checkingRelease = false
         }
@@ -179,6 +191,7 @@ internal fun DictionaryDownloads(installer: DictionaryInstaller, modifier: Modif
                                 when (installed[key]) {
                                     InstalledSource.CURRENT -> "Installed · Available offline"
                                     InstalledSource.OUTDATED -> "Update available · Available offline"
+                                    InstalledSource.UNREADABLE -> "Cannot read local files. Check for updates to retry."
                                     InstalledSource.UNUSABLE -> "Stored dictionary is unusable · Download again"
                                     else -> "${(asset.sizeBytes + 999_999) / 1_000_000} MB download"
                                 },
@@ -193,7 +206,7 @@ internal fun DictionaryDownloads(installer: DictionaryInstaller, modifier: Modif
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(12.dp),
                             )
-                        } else {
+                        } else if (installed[key] != InstalledSource.UNREADABLE) {
                             IconButton(
                                 shape = GhostButtonShape,
                                 colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary),
@@ -204,7 +217,8 @@ internal fun DictionaryDownloads(installer: DictionaryInstaller, modifier: Modif
                                 Icon(Icons.Default.Download, contentDescription = "$action $sourceLabel for $languageLabel")
                             }
                         }
-                        if (installed[key] != null && installed[key] != InstalledSource.MISSING) {
+                        val status = installed[key]
+                        if (status != null && status != InstalledSource.MISSING && status != InstalledSource.UNREADABLE) {
                             IconButton(
                                 shape = GhostButtonShape,
                                 enabled = !checkingDictionaries && !checkingRelease && active == null && removing == null,

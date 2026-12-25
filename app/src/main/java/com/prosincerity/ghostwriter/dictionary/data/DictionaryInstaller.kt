@@ -12,6 +12,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.ParsePosition
@@ -202,10 +203,11 @@ internal class DictionaryInstaller(
         require(language in release.languages)
         val directory = File(root, language)
         if (!directory.exists()) return emptyList()
-        val versions = checkNotNull(directory.listFiles()) { "Cannot read installed dictionaries" }
+        val versions = directory.listFiles() ?: throw IOException("Cannot read installed dictionaries")
         val sidecars = setOf("${source.fileName}-journal", "${source.fileName}-wal", "${source.fileName}-shm")
         return versions.filter { it.isDirectory }.flatMap { version ->
-            checkNotNull(version.listFiles()) { "Cannot read dictionary version ${version.name}" }.filter { file ->
+            val files = version.listFiles() ?: throw IOException("Cannot read dictionary version ${version.name}")
+            files.filter { file ->
                 file.isFile && (file.name == source.fileName || file.name in sidecars ||
                     (file.name.startsWith(".${source.fileName}-") && file.name.endsWith(".part")))
             }

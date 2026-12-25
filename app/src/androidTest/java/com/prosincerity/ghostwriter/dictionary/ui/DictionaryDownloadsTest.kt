@@ -88,6 +88,27 @@ class DictionaryDownloadsTest {
     }
 
     @Test
+    fun unreadableLanguageKeepsOtherDownloadsAvailableAndCanBeRetried() = withDictionaryTestContext { context ->
+        val bytes = dictionaryArchive(context, listOf("word" to "/wɜːd/"))
+        val installer = dictionaryTestInstaller(context, bytes, source = DictionaryArchiveSource { ByteArrayInputStream(bytes) })
+        val blocked = java.io.File(context.filesDir, "dictionaries/en")
+        blocked.parentFile!!.mkdirs()
+        blocked.writeText("keep")
+        composeRule.setContent { GhostwriterTheme { DictionaryDownloads(installer) } }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithContentDescription("Download Wiktionary Kaikki for German")
+                .fetchSemanticsNodes().any { !it.config.contains(SemanticsProperties.Disabled) }
+        }
+        composeRule.onNodeWithContentDescription(DOWNLOAD_ENGLISH_WIKTIONARY).assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Remove Wiktionary Kaikki for English").assertDoesNotExist()
+        assertEquals("keep", blocked.readText())
+
+        assertTrue(blocked.delete())
+        composeRule.onNodeWithText("Check for updates").performClick()
+        waitForDownloadButton()
+    }
+
+    @Test
     fun unusableStoredDictionaryStillOffersRemoval() = withDictionaryTestContext { context ->
         val bytes = dictionaryArchive(context, listOf("word" to "/wɜːd/"))
         val installer = dictionaryTestInstaller(context, bytes, source = DictionaryArchiveSource { ByteArrayInputStream(bytes) })
