@@ -1,144 +1,150 @@
 # Dictionaries
 
-This guide describes dictionary installation, pronunciation lookup, and search behavior.
+Use this guide to install pronunciation indexes, publish compatible archives and check search results.
 
 ## Use dictionaries
 
-Languages are English (`en`), German (`de`), and Turkish (`tr`). Each has separate
-Wiktionary-derived and eSpeak-generated indexes from
-[Ghostwriter Dictionary](https://github.com/Prosincerity/Ghostwriter-Dict).
+1. Open **Settings → Download Dictionaries**.
+2. Choose English (`en`), German (`de`) or Turkish (`tr`). Download **Wiktionary Kaikki**, **eSpeak NG generated** or both.
+3. In the editor, select **Dictionary** to open **Rhyme Search**.
+   Choose an installed language and a [search mode](#search-modes).
+4. Enter a query. Use **Previous** and **Next** to page through results.
 
-1. Open **Settings → Download Dictionaries** and install a source.
-2. Open the editor's book button, select an installed language and mode, and search.
-3. Use **Previous** and **Next** to page through words, IPA, and source labels.
+Opening the downloads screen checks the latest stable
+[Ghostwriter Dictionary release](https://github.com/Prosincerity/Ghostwriter-Dict/releases/latest).
+**Check for updates** repeats the check. Only a selected download transfers an archive.
+Editing and search use local data. See [data licenses](../THIRD_PARTY_LICENSES.md) for attribution.
 
-Downloads require network access and offer progress, cancellation, and retry.
-Installed search works offline. Bundled pronunciation generation can supply IPA
-for a missing input, but searchable result words come from installed indexes.
+| Situation | Action |
+| --- | --- |
+| Download interrupted | Retry. The installer removes the staging file and retains usable installations. |
+| Update available | Install the new version or keep searching the older index offline. |
+| Local files unreadable | Restore access, then select **Check for updates** to rescan. Other readable sources remain available. |
+| Free storage | Remove a source to delete its versions and partial downloads for that language. |
 
 ## Release manifest and installation
 
-[`dictionary_release.json`](../app/src/main/assets/dictionary_release.json)
-pins the release tag, explicit `.db.gz` URLs, filenames, and compressed sizes.
-Update it when changing data releases. Do not infer URLs from release dates.
+[`DictionaryReleaseCatalog`](../app/src/main/java/com/prosincerity/ghostwriter/dictionary/data/DictionaryReleaseCatalog.kt)
+uses [`dictionary_release.json`](../app/src/main/assets/dictionary_release.json) as the baseline.
+It accepts a valid cached catalog with an equal or later `publishedAt`.
+A failed refresh leaves the selected catalog intact.
 
-`DictionaryInstaller.kt` streams decompressed data into versioned app-private
-storage. It checks that the required columns can be queried before activating
-the staged database. This is a schema check, not a full content audit.
-Failed or cancelled installs remove staging files and retain usable older data.
+Publish each rebuild under a fresh stable tag. Supply the following assets
+for a release marked latest.
 
-Downloaded databases are excluded from Android backup and the APK.
-Search opens them read-only and never inserts generated pronunciations.
-The required `dictionary` columns are:
+| Asset | Requirement |
+| --- | --- |
+| `<lang>_<version>.db.gz` | One Wiktionary archive per language |
+| `<lang>_espeak_<version>.db.gz` | One eSpeak archive per language |
+| `dictionary-format-3` | Exactly one format marker. Only the bundled tag may omit it. |
+| `SHA256SUMS` | One SHA-256 per archive. Use basenames or paths ending in the basename. |
 
-| Column | Use |
+The marker filename declares the format. Change its number with the format.
+Keep incompatible releases off latest while supporting clients that ignore markers.
+The app rejects an incompatible marker even on the bundled tag.
+
+The catalog checks `published_at` against the selected release and rejects drafts,
+prereleases, ambiguous assets, unexpected download URLs and conflicting digests.
+It uses GitHub's compressed sizes and caches validated metadata in `dictionaries/release.json`.
+
+[`DictionaryInstaller`](../app/src/main/java/com/prosincerity/ghostwriter/dictionary/data/DictionaryInstaller.kt)
+stages each database under `filesDir/dictionaries/<lang>/<tag>/`.
+It checks the SQLite header, compressed size and SHA-256 before activation.
+The final files are `wiktionary.db` and `espeak.db`.
+
+Installation and read-only lookup require SQLite `user_version` 3 and these
+columns in the `dictionary` table.
+
+| Column | Meaning |
 | --- | --- |
 | `word` | Written headword |
-| `ipa` | Pronunciation variant |
-| `ipa_reversed` | Reversed phoneme search key |
-| `assonance_reversed` | Reversed vowel search key |
+| `ipa` | Display pronunciation |
+| `ipa_reversed` | Reversed phoneme tokens |
+| `assonance_reversed` | Reversed vowel key |
+
+[`IpaKeyCodec`](../app/src/main/java/com/prosincerity/ghostwriter/dictionary/domain/IpaKeyCodec.kt)
+serializes escaped token fields separated by ASCII spaces. Search uses the stored
+keys for indexed scans and checks candidate sounds in Kotlin.
 
 ## Pronunciation lookup
 
-`DictionaryPronunciations.kt` returns all variants from the first matching source:
+`DictionaryHeadword` normalizes Unicode to NFC, converts subscript digits and
+applies language-aware lowercase mapping, including Turkish `I` and `İ`.
+Single letters, spaces and punctuation fail the headword filter.
+[Double rhyme](#double-rhymes) handles two-word input separately.
 
-1. Installed Wiktionary index.
-2. Installed eSpeak index.
-3. Bundled [native engine](ESPEAK_NATIVE.md).
-
-Variants from different sources are not merged. `DictionaryHeadword.kt`
-normalizes Unicode NFC, apostrophes, dashes, and subscript digits, then checks
-headword eligibility. Lookup spelling remains case-sensitive.
+`DictionaryPronunciations` reads all installed variants, Wiktionary first.
+The [bundled engine](ESPEAK_NATIVE.md) can add a query variant when Wiktionary
+supplies a pronunciation. In **Rhyme**, it can also generate a missing query IPA.
+Generation never inserts rows or supplies result words.
 
 ## Search modes
 
-`DictionarySearchPlan.kt` orders search stages; `DictionarySearch.kt` scans
-candidates and returns pages. Ordinary modes exclude the input spelling and
-deduplicate result words. Different spellings may share a pronunciation.
+[`DictionarySearchPlan`](../app/src/main/java/com/prosincerity/ghostwriter/dictionary/data/DictionarySearchPlan.kt)
+orders the search stages. `DictionarySearch` returns up to 60 words per ordinary
+page, excludes the query spelling and removes duplicate headwords.
 
 | Mode | Match |
 | --- | --- |
-| Rhyme | Full stressed-vowel-through-end sequence, without shortening |
-| Assonance | Complete vowel sequence, followed by shorter vowel suffixes |
-| Word prefix | Written beginning, case-sensitive |
-| Word suffix | Phoneme endings, longer matches first |
-| Double rhyme | German compounds or two-word input; see below |
+| Rhyme | Sounds from the stressed vowel through the end |
+| Assonance | Complete vowel patterns, then shorter vowel suffixes |
+| Word prefix | Written prefix after normalization, using case-sensitive matching |
+| Word suffix | Phoneme endings, longest eligible overlap first |
+| Double rhyme | Two German pronunciation anchors |
 
-Rhyme uses the last primary stress, falling back to secondary stress.
-An unstressed single-vowel pronunciation is eligible; an unmarked multi-vowel
-pronunciation has no reliable rime. Candidates with shorter pronunciations
-are scanned first within each source.
+`DictionarySearchSession` cancels obsolete queries and clears results when input
+changes. Search checks for cancellation between scans. A database or native
+call in progress can delay cancellation.
 
-Rhyme suppresses compounds that repeat the written and phonetic ending of the
-query or an earlier result. German compares dictionary-backed final components.
-Word-suffix mode retains compounds.
+### Rhyme and suffix rules
 
-Assonance searches shorter complete input vowel keys first. Each exact key
-visits both sources before the next key; fallback tiers run longest first.
-Assonance and word-suffix searches prioritize Wiktionary within a tier.
-Rhyme and word-prefix searches visit Wiktionary before eSpeak.
+`IpaSearchKeys` uses the last primary stress or, if absent, the last secondary
+stress. Without stress marks, only a single-vowel pronunciation supplies a rime.
 
-English and German assonance group compatible written and phonetic forms.
-English favors a returned base form. German favors a compatible infinitive,
-then pronunciation-prefix support and shorter spelling. These are heuristics,
-not lemma lookup. Completed pages retain their selected forms.
+English and Turkish rhymes, word suffixes and double-rhyme anchors require
+three overlapping phonemes, except for single-vowel inputs of at most four
+phonemes. Multi-vowel inputs require at least two overlapping vowels.
+Word suffix drops two leading phonemes per tier without crossing these limits.
 
-`IpaSearchKeys.kt` reverses phoneme tokens rather than Unicode characters.
-SQL queries use parameters; `LIKE` escapes literal wildcards. Token checks
-validate candidates after SQL filtering.
+German rhyme accepts short stressed endings and variants of diphthongs or
+long vowels followed by R. **Ending matches** follow full rhymes when a later
+long vowel and the sounds after it match. Single-vowel candidates come first.
+
+`CompoundRhymeFilter` suppresses repeated compound endings in rhyme results.
+Word suffix keeps compounds. English and German assonance group related forms
+using spelling and pronunciation heuristics.
 
 ## German decompounding
 
-`GermanDecompounder.kt` tries the longest dictionary-backed head first and
-backtracks when the modifier is unknown. Surface parts reconstruct the input.
-Linking material stays on the modifier, with its lemma stored separately.
-Multiple components and dropped final `e` stems are supported.
+`GermanDecompounder` tries the longest dictionary-backed head first and
+backtracks if the modifier fails. Linking material stays on the modifier.
+Inputs over 96 characters remain whole. Generated IPA cannot establish a split.
 
-Derivational suffixes remain attached when the base is attested, unless an
-independently stressed noun head licenses a split. The bound head `nahme`
-requires attested `nehmen`. Generated IPA never establishes that a word exists.
-
-`DictionaryLexicon.kt` batches indexed atom lookups and caches resolved splits
-within each search. Inputs longer than 96 characters remain whole.
+Derivational suffixes stay attached to known bases unless the head has
+independent stress. Missing entries or stress marks can change the split.
 
 ### Regression examples
 
-| Input | Analysis covered by regression tests |
+| Input | Expected analysis |
 | --- | --- |
 | `Hundehütte` | `Hunde + hütte` |
 | `Wissenschaftskolleg` | `Wissenschafts + kolleg` |
 | `Wissenschaft` | Whole derivation |
 | `Gewehrschaft` | `Gewehr + schaft` |
 
-Missing entries, inflection, ambiguous derivations, and incomplete stress
-notation can prevent or distort a split. The lexicon supplies no part-of-speech
-or etymology annotations.
+See [decompounding tests](../app/src/test/java/com/prosincerity/ghostwriter/dictionary/domain/GermanDecompounderTest.kt)
+for derivations, linking forms and exceptions such as `nahme` requiring `nehmen`.
 
 ## Double rhymes
 
-Select German and **Double rhyme**. Enter a compound such as `Straßenbande`
-or exactly two words such as `bleibe Straße`. Compound input uses its modifier
-and final head as anchors; each surface component receives a pronunciation.
+Enter a German compound such as `Straßenbande` or exactly two words.
+`DoubleRhymeSearch` uses the modifier and final head for a compound.
+Both anchors need stored pronunciations. If a split fails, try two words.
 
-Both anchors must match complete vowel sequences. Attested compounds precede
-constructed pairs. Within each group, lower total distance ranks first: exact
-rimes score zero, voicing variants one, and other consonant differences two.
-Syllabic consonants, diphthong marks, and German `ɑ`/`a` are normalized.
+- **Clean double rhymes** favor close rimes on both anchors. A strong final rime permits more variation on the first.
+- **Loose double rhymes** include vowel-pattern matches and compatible endings with different stressed vowels.
+- Attested compounds show their parts. A `+` joins constructed pairs. Component spellings do not repeat across pages.
 
-Attested compounds show their parts underneath; free pairs use `+`.
-Component spellings occur at most once, ignoring case, across sources and pages.
-Compounds with both component bases identical to the input are rejected;
-constructed pairs change both written anchors. Pairs need not form natural phrases.
-
-`DoubleRhymeSearch.kt` rebuilds a deterministic selection before slicing pages.
-It scans indexed vowel buckets, caches sound profiles, and pairs remaining words
-without a Cartesian product. Broad searches can still require substantial work.
-
-## Cancellation and distribution
-
-Search and installation run off the UI thread. Input changes cancel obsolete
-searches and clear stale results and errors. Cancellation is cooperative between
-rows and scans; it cannot interrupt a SQLite call or native conversion in progress.
-
-Follow [Releasing](RELEASING.md#runtime-checks) for full-data checks and benchmarks.
-[THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md) defines attribution and data terms.
+Each section shows up to 60 results per page. Paging reuses the last selection
+while the query and active database files match. See the [ranking tests](../app/src/test/java/com/prosincerity/ghostwriter/dictionary/data/DoubleRhymeSearchTest.kt)
+and [installed-data probe](TESTING.md#targeted-dictionary-probe) for verification.

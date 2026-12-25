@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -22,35 +23,26 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.core.net.toUri
-import com.prosincerity.ghostwriter.data.PersistentLyricsStorage
-import com.prosincerity.ghostwriter.data.Settings
-import com.prosincerity.ghostwriter.data.ProjectStorage
-import com.prosincerity.ghostwriter.data.ProjectSummary
-import com.prosincerity.ghostwriter.media.BeatPlaybackService
-import com.prosincerity.ghostwriter.ui.screens.AboutScreen
-import com.prosincerity.ghostwriter.ui.screens.DictionaryDownloadsScreen
-import com.prosincerity.ghostwriter.ui.screens.DictionaryScreen
-import com.prosincerity.ghostwriter.ui.screens.EditorScreen
-import com.prosincerity.ghostwriter.ui.screens.HomeScreen
-import com.prosincerity.ghostwriter.ui.screens.SettingsScreen
-import com.prosincerity.ghostwriter.ui.theme.GhostwriterTheme
+import com.prosincerity.ghostwriter.projects.data.PersistentLyricsStorage
+import com.prosincerity.ghostwriter.projects.data.Reconciliation
+import com.prosincerity.ghostwriter.settings.Settings
+import com.prosincerity.ghostwriter.projects.data.ProjectStorage
+import com.prosincerity.ghostwriter.projects.data.ProjectSummary
+import com.prosincerity.ghostwriter.player.playback.BeatPlaybackService
+import com.prosincerity.ghostwriter.about.AboutScreen
+import com.prosincerity.ghostwriter.dictionary.ui.DictionaryDownloadsScreen
+import com.prosincerity.ghostwriter.dictionary.ui.DictionaryScreen
+import com.prosincerity.ghostwriter.editor.ui.EditorScreen
+import com.prosincerity.ghostwriter.editor.data.EditorSaveQueue
+import com.prosincerity.ghostwriter.projects.ui.HomeScreen
+import com.prosincerity.ghostwriter.settings.SettingsScreen
+import com.prosincerity.ghostwriter.core.ui.theme.GhostwriterTheme
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Navigation between the app's screens is a tiny hand-rolled sealed
- * class rather than the Navigation-Compose library — the current screen count
- * doesn't justify that dependency yet. Swap it in later if the screen
- * count grows.
- *
- * Known trade-off: this navigation state is NOT saved across a
- * configuration change (e.g. rotation). To avoid needing a custom
- * Saver for it, MainActivity is instead set to handle orientation
- * changes itself in the manifest, so the Activity — and this state —
- * isn't recreated on rotation in the first place.
- */
+/** Rotation is handled in place. Recreating the activity resets navigation to Home. */
 private sealed class Screen {
     data object Home : Screen()
     data class Editor(val projectId: String) : Screen()
@@ -59,6 +51,9 @@ private sealed class Screen {
     data class DictionaryDownloads(val returnTo: Screen) : Screen()
     data class Dictionary(val projectId: String) : Screen()
 }
+
+// Picking the same URI again is a new request, including after a failed connection.
+private class FolderSelection(val uri: Uri)
 
 class MainActivity : ComponentActivity() {
     internal var externalIntentLauncher: (Intent) -> Unit = ::startActivity
@@ -91,65 +86,86 @@ private fun GhostwriterApp(
     var storageReady by remember { mutableStateOf(false) }
     var storageLoading by remember { mutableStateOf(true) }
     var storageError by remember { mutableStateOf<String?>(null) }
-    val versionName = remember(context) {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "Unknown" }
+    var deletingProjects by remember { mutableStateOf(emptySet<String>()) }
+    val versionName by produceState("Unknown", context) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                context.packageManager.getPackageInfo(context.packageName, 0).versionName
+            }.getOrNull().orEmpty().ifBlank { "Unknown" }
+        }
     }
 
-    suspend fun refreshProjects() {
+    var skippedProjects by remember { mutableStateOf(emptySet<String>()) }
+
+    suspend fun refreshProjects(result: Reconciliation? = null) {
+        if (result != null) skippedProjects = result.unavailable
         val (ids, summaries) = withContext(Dispatchers.IO) {
-            val ids = ProjectStorage.listProjects(context)
             val root = ProjectStorage.rootDir(context)
+            val ids = ProjectStorage.currentProjectIds(root) - skippedProjects
             ids to ids.associateWith { ProjectSummary.fromDirectory(File(root, it)) }
+        }
+        if (result != null) {
+            storageError = buildList {
+                if (result.unavailable.isNotEmpty()) {
+                    add("Couldn't load: ${result.unavailable.joinToString(limit = 3)}.")
+                }
+                if (result.backups.failed.isNotEmpty()) {
+                    val titles = result.backups.failed.joinToString(limit = 3) { summaries[it]?.title ?: it }
+                    add("Not backed up: $titles. Local drafts kept. Reconnect before uninstalling.")
+                }
+            }.joinToString(" ").ifEmpty { null }
         }
         projectSummaries = summaries
         projects = ids
     }
 
-    LaunchedEffect(context) {
+    var selection by remember { mutableStateOf<FolderSelection?>(null) }
+
+    // Only the latest request may publish Home state. A picker result supersedes startup.
+    val request = selection
+    LaunchedEffect(context, request) {
+        val selected = request?.uri
         try {
-            val folder = Settings.getPersistentLyricsFolder(context)
-            if (folder != null) {
-                try {
-                    withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, Uri.parse(folder)) }
-                    storageReady = true
-                } catch (failure: Exception) {
-                    if (failure is kotlinx.coroutines.CancellationException) throw failure
-                    storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
-                }
+            val result = withContext(Dispatchers.IO) {
+                if (selected == null) PersistentLyricsStorage.reconcileSelected(context)
+                else PersistentLyricsStorage.connect(context, selected)
             }
-            refreshProjects()
+            refreshProjects(result ?: withContext(Dispatchers.IO) {
+                Reconciliation(ProjectStorage.migrateLegacyProjects(ProjectStorage.rootDir(context)))
+            })
+            storageReady = result != null
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
-            storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
+            val active = withContext(Dispatchers.IO) { Settings.getPersistentLyricsFolder(context) }
+            if (selected != null && selected.toString() != active) {
+                // The picker failed before changing the destination. The old connection is intact.
+                storageError = "Couldn't save to this folder. Choose a writable folder on your device. Local drafts have been kept."
+            } else {
+                storageReady = false
+                storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
+                try {
+                    refreshProjects()
+                } catch (_: java.io.IOException) {
+                    // Local storage is also unavailable. Keep existing rows disabled.
+                }
+            }
         } finally {
-            storageLoading = false
+            if (selection === request) storageLoading = false
         }
     }
 
-    // This effect runs after the editor's disposal save, so row dates include
-    // the last edit made before returning home.
+    // Home can read the previous edit time while the queued exit save is pending.
     LaunchedEffect(screen) {
-        if (screen == Screen.Home && storageReady) refreshProjects()
+        // Initial loading and folder connection already refresh after reconciliation.
+        if (screen == Screen.Home && storageReady && !storageLoading) refreshProjects()
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) coroutineScope.launch {
+        if (uri != null) {
             storageLoading = true
             storageError = null
             screen = Screen.Home
-            try {
-                withContext(Dispatchers.IO) { PersistentLyricsStorage.connect(context, uri) }
-                refreshProjects()
-                storageReady = true
-            } catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                storageReady = false
-                storageError = "Couldn't save to this folder. Choose a writable folder on your device. Local drafts have been kept."
-            } finally {
-                storageLoading = false
-            }
+            selection = FolderSelection(uri)
         }
     }
     val chooseFolder = {
@@ -169,21 +185,17 @@ private fun GhostwriterApp(
         is Screen.Home -> HomeScreen(
             existingProjects = projects,
             projectSummaries = projectSummaries,
-            projectTitles = projectSummaries.mapValues { it.value.title },
+            projectTitles = remember(projectSummaries) { projectSummaries.mapValues { it.value.title } },
             onChooseLyricsFolder = chooseFolder,
             lyricsFolderReady = storageReady,
             storageLoading = storageLoading,
             storageError = storageError,
+            deletingProjects = deletingProjects,
             onCreateProject = { title ->
                 coroutineScope.launch {
                     runCatching {
                         val directory = withContext(Dispatchers.IO) {
-                            val existing = projects.firstOrNull {
-                                ProjectStorage.loadMetadata(File(ProjectStorage.rootDir(context), it), it)
-                                    .title.equals(title, ignoreCase = true)
-                            }
-                            if (existing != null) File(ProjectStorage.rootDir(context), existing)
-                            else ProjectStorage.createProject(context, title)
+                            ProjectStorage.createProject(context, title)
                         }
                         val saved = withContext(Dispatchers.IO) {
                             PersistentLyricsStorage.save(context, directory, Settings.getAutosaveCount(context))
@@ -198,19 +210,27 @@ private fun GhostwriterApp(
                     }
                 }
             },
-            onOpenProject = { title -> screen = Screen.Editor(title) },
+            onOpenProject = { title -> if (title !in deletingProjects) screen = Screen.Editor(title) },
             onDeleteProject = { title ->
-                BeatPlaybackService.forgetProject(context, title)
-                coroutineScope.launch {
-                    val deleted = withContext(Dispatchers.IO) {
-                        PersistentLyricsStorage.delete(context, title) && ProjectStorage.deleteProject(context, title)
-                    }
-                    if (deleted) {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        refreshProjects()
-                    } else {
-                        withContext(Dispatchers.Main.immediate) {
-                            Toast.makeText(context, "Couldn't delete ${projectSummaries[title]?.title ?: "project"}", Toast.LENGTH_SHORT).show()
+                if (title !in deletingProjects) {
+                    deletingProjects = deletingProjects + title
+                    BeatPlaybackService.forgetProject(context, title)
+                    coroutineScope.launch {
+                        try {
+                            val deleted = withContext(Dispatchers.IO) {
+                                EditorSaveQueue.process.awaitPending(File(ProjectStorage.rootDir(context), title))
+                                PersistentLyricsStorage.delete(context, title) && ProjectStorage.deleteProject(context, title)
+                            }
+                            if (deleted) {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                refreshProjects()
+                            } else {
+                                withContext(Dispatchers.Main.immediate) {
+                                    Toast.makeText(context, "Couldn't delete ${projectSummaries[title]?.title ?: "project"}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        } finally {
+                            deletingProjects = deletingProjects - title
                         }
                     }
                 }
@@ -219,7 +239,14 @@ private fun GhostwriterApp(
                 BeatPlaybackService.forgetProject(context, currentTitle)
                 coroutineScope.launch {
                     val renamed = withContext(Dispatchers.IO) {
-                        ProjectStorage.renameProject(context, currentTitle, renamedTitle)
+                        val project = File(ProjectStorage.rootDir(context), currentTitle)
+                        EditorSaveQueue.process.submit(project, lyrics = null) {
+                            try {
+                                ProjectStorage.renameProject(context, currentTitle, renamedTitle)
+                            } catch (_: java.io.IOException) {
+                                null
+                            }
+                        }.await()
                     }
                     if (renamed != null) {
                         val saved = withContext(Dispatchers.IO) {
@@ -239,9 +266,7 @@ private fun GhostwriterApp(
         )
 
         is Screen.Editor -> EditorScreen(
-            projectTitle = ProjectStorage.loadMetadata(
-                File(ProjectStorage.rootDir(context), current.projectId), current.projectId,
-            ).title,
+            projectTitle = projectSummaries[current.projectId]?.title ?: current.projectId,
             projectId = current.projectId,
             persistLyrics = persistLyrics,
             onStorageFailure = storageFailure,
@@ -271,7 +296,9 @@ private fun GhostwriterApp(
         is Screen.About -> AboutScreen(
             versionName = versionName,
             onBack = { screen = current.returnTo },
-            onOpenLink = { url -> onOpenExternalLink(context, url) },
+            onOpenLink = { url ->
+                val _ = onOpenExternalLink(context, url)
+            },
         )
     }
 }

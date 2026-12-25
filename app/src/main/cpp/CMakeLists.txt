@@ -1,8 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 project(ghostwriter_ipa LANGUAGES C CXX)
 
-# eSpeak NG 1.52 has a CMake minimum older than CMake 4 accepts by default.
-set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 set(USE_MBROLA OFF CACHE BOOL "" FORCE)
 set(USE_LIBSONIC OFF CACHE BOOL "" FORCE)
 set(USE_LIBPCAUDIO OFF CACHE BOOL "" FORCE)
@@ -10,8 +9,8 @@ set(USE_KLATT OFF CACHE BOOL "" FORCE)
 set(USE_SPEECHPLAYER OFF CACHE BOOL "" FORCE)
 set(USE_ASYNC OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
-# The upstream 1.52 dependency script fetches Sonic even when USE_LIBSONIC is OFF.
-# Provide inert probe results; the disabled feature never links or includes it.
+# The pinned cmake/deps.cmake fetches Sonic on a failed probe even with USE_LIBSONIC off.
+# These placeholders keep the build offline and are valid only while Sonic is disabled.
 set(SONIC_LIB disabled CACHE STRING "Unused Sonic probe result" FORCE)
 set(SONIC_INC "${CMAKE_CURRENT_SOURCE_DIR}" CACHE PATH "Unused Sonic probe result" FORCE)
 

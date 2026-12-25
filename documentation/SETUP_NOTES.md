@@ -1,50 +1,54 @@
 # Build setup
 
-This guide configures the Android toolchain and builds a debug APK.
+Use this guide to configure the Android toolchain and build a debug APK.
 
 ## Requirements
 
-| Requirement | Source of truth |
-| --- | --- |
-| Android Studio and Android Gradle Plugin compatibility | [Version catalog](../gradle/libs.versions.toml) |
-| Gradle distribution | [Wrapper properties](../gradle/wrapper/gradle-wrapper.properties) |
-| Gradle runtime JDK | [Daemon JVM criteria](../gradle/gradle-daemon-jvm.properties) |
-| Android SDK, NDK, CMake, application ID, and packaged ABIs | [App configuration](../app/build.gradle.kts) |
-| Git submodule source | [.gitmodules](../.gitmodules) |
+| Component | Configuration | Repository reference |
+| --- | --- | --- |
+| Gradle | Wrapper `9.9.4` | [Wrapper properties](../gradle/wrapper/gradle-wrapper.properties) |
+| Gradle daemon | JDK 25 | [JVM criteria](../gradle/gradle-daemon-jvm.properties) |
+| Android Gradle Plugin and Kotlin | `9.5.3` and `2.5.0` | [Version catalog](../gradle/libs.versions.toml) |
+| Android SDK | Compile API 37.1, target API 37, minimum API 24 | [App configuration](../app/build.gradle.kts) |
+| Native tools | NDK `30.0.16248370` and CMake `4.1.2` | [App configuration](../app/build.gradle.kts) |
+| Device ABIs | `armeabi-v7a`, `arm64-v8a`, `x86`, `x86_64` | [App configuration](../app/build.gradle.kts) |
 
-Gradle's runtime JDK differs from the app's Java bytecode target.
-Use the checked-in wrapper rather than a system Gradle installation.
+Use the checked-in wrapper. The app targets Java 11 bytecode.
 
 ## Configure the checkout
 
-Work on `dev` and initialize the pinned native source from the repository root:
+For a new checkout, clone the development branch with its [native submodule](../.gitmodules).
+
+```sh
+git clone --branch dev --recurse-submodules https://github.com/Prosincerity/Ghostwriter.git
+cd Ghostwriter
+```
+
+For an existing Git checkout, run these commands from the repository root.
 
 ```sh
 git switch dev
 git submodule update --init third_party/espeak-ng
 ```
 
-Open the repository in Android Studio. Install the declared SDK, NDK, and CMake
-components through SDK Manager, then sync the project to cache dependencies.
-Configure `sdk.dir` in `local.properties` for terminal builds.
-Keep machine-specific configuration out of version control.
+A release source ZIP includes the native source. Extract it and skip the Git steps.
 
-Bundled pronunciation data is checked in. Ordinary Android builds do not
-require a host eSpeak build. See [Native pronunciation engine](ESPEAK_NATIVE.md)
-when changing the engine or its data.
+1. Open the project in Android Studio.
+2. Install the SDK platform, SDK Build Tools, NDK and CMake through SDK Manager.
+3. Check that `sdk.dir` in `local.properties` points to the local Android SDK.
+4. Sync Gradle with network access to cache dependencies.
+
+The checkout includes [pronunciation data](ESPEAK_NATIVE.md) for ordinary builds.
 
 ## Build and run
 
-After caching dependencies and toolchain components:
+Run commands from the repository root. Omit `--offline` if dependencies are missing.
 
 ```sh
-./gradlew --offline :app:assembleDebug
+./gradlew --quiet --console=plain --offline :app:assembleDebug
 ```
 
-The installable, debug-signed APK is `app/build/outputs/apk/debug/app-debug.apk`.
-Debug builds include coverage instrumentation and UI tooling.
-Use Android Studio's `app` run configuration on a device matching the minimum
-SDK and an ABI declared in the app configuration.
+Find the APK at `app/build/outputs/apk/debug/app-debug.apk`.
+To launch from Android Studio, select the `app` module and a compatible device.
 
-See [Testing](TESTING.md) for verification and device access instructions.
-Follow [Releasing](RELEASING.md) before distributing a build.
+See [Testing](TESTING.md) for verification and [Releasing](RELEASING.md) for distribution.

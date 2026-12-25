@@ -1,137 +1,148 @@
-# Architecture and documentation
+# Architecture and guides
 
-This guide maps the source tree, storage contracts, and playback lifecycle.
+Use this index to find feature owners and understand project recovery, playback and text rendering.
 
 ## Guides
 
-| Guide | Purpose |
+| Task | Guide |
 | --- | --- |
-| [Build setup](SETUP_NOTES.md) | Toolchain requirements and debug builds |
-| [Features](FEATURES.md) | Implemented features and planned work |
-| [Dictionaries](DICTIONARIES.md) | Installation, lookup, and search rules |
-| [Native pronunciation engine](ESPEAK_NATIVE.md) | JNI integration and data generation |
-| [Testing](TESTING.md) | Verification scope, commands, and coverage |
-| [Releasing](RELEASING.md) | Binary checks and matching source distribution |
-| [Contributor instructions](../AGENTS.md) | Constraints and development workflow |
+| Check scope | [Features](FEATURES.md) |
+| Configure the toolchain | [Build setup](SETUP_NOTES.md) |
+| Change the app | [Contributor instructions](../AGENTS.md) |
+| Verify a change | [Testing](TESTING.md) |
+| Package an update | [Releasing](RELEASING.md) |
+| Maintain search and downloads | [Dictionaries](DICTIONARIES.md) |
+| Update JNI or bundled data | [Native pronunciation engine](ESPEAK_NATIVE.md) |
 
 ## Source layout
 
-The app uses Kotlin, Jetpack Compose, and Material 3 in one `app` module.
-Paths below are relative to
-[`com/prosincerity/ghostwriter/`](../app/src/main/java/com/prosincerity/ghostwriter/).
+The `app` module groups Kotlin code by feature under
+[`com.prosincerity.ghostwriter`](../app/src/main/java/com/prosincerity/ghostwriter/).
+Mirror production packages in `app/src/test` and `app/src/androidTest`.
 
 | Path | Responsibility |
 | --- | --- |
-| `MainActivity.kt` | Hand-rolled screen navigation and shared-folder connection |
-| `ui/screens/` | Project, editor, dictionary, settings, and About screens |
-| `ui/components/` | Lyric editing surface and reusable controls |
-| `data/` | Preferences, project files, dictionary installation, and lookup |
-| `logic/` | UI-free state, phonetic matching, and waveform calculations |
-| `media/` | Beat playback, audio focus, and media controls |
+| `MainActivity.kt` | [Navigation](adr/0001-navigation-and-settings.md), feature composition and folder selection |
+| `projects/` | Home, project information, local files and shared recovery |
+| `editor/` | Notepad, edit sessions, save queue and beat import |
+| `dictionary/` | Installation, pronunciation lookup, matching and search UI |
+| `waveform/` | Peak extraction, cache, timeline, markers and loop geometry |
+| `player/` | [Playback service](adr/0002-playback-ownership.md), audio and controls |
+| `settings/` | Preferences and settings UI |
+| `typography/` | Font discovery, text settings and Compose styles |
+| `about/` | Attribution and notices |
+| `core/` | Shared file operations, UI components and theme |
 
-`Settings.kt` stores preferences in `SharedPreferences`. Metadata uses `org.json`.
+Keep feature dependencies acyclic. `waveform` owns `WaveformMarker` and `MarkerLoopRole`.
+It can use `core` but must not import `player`, `projects` or `editor`.
+`player` can use `waveform` and `core` but must not import `projects` or `editor`.
+[Package tests](../scripts/test_package_layout.py) check these boundaries.
 
 ## Project storage
 
-`ProjectStorage.kt` manages UUID project directories under the app-specific
-external-files directory. Renaming changes the display title in `project.json`.
-Legacy title directories migrate while retaining their files and snapshot ages.
+[`ProjectStorage`](../app/src/main/java/com/prosincerity/ghostwriter/projects/data/ProjectStorage.kt)
+uses `ghostwriter/<UUID>/` under the app's external files directory.
+Renaming changes the display title.
 
-| File or location | Contents |
+Migration gives title-based folders UUID names and preserves snapshot
+timestamps. A failed migration leaves the original folder available for retry.
+
+| Project file | Contents |
 | --- | --- |
-| `lyrics.txt` | Manual lyric snapshot |
-| `autosave1.txt` through `autosave10.txt` | Autosave slots; older slots remain readable |
-| `project.json` | Title, musical details, beat assignment, markers, and timestamps |
-| `beat.<extension>` | Copied project audio |
-| Android cache directory, `waveforms/<project UUID>/waveform.dat` | Regenerable binary peaks, excluded from backups |
+| `lyrics.txt` | Manual save |
+| `autosave1.txt` through `autosave10.txt` | Rotating saves, including slots beyond the selected retention count |
+| `project.json` | Title, musical details, notes, beat reference, markers and timestamps |
+| `beat.<extension>` | Imported MP3, WAV, OGG, FLAC, M4A or AAC audio |
+| `.lyric-archive.json` | Archive identity, fingerprint and time of the verified save |
+| `.lyric-restore.json` | Original and intended file states for interrupted recovery |
 
-`ProjectLyricsStorage.kt` selects the newest readable manual or autosave snapshot.
-It also reads legacy title-based lyric files. An empty saved lyric file counts
-as an intentional draft. If all existing snapshots fail to read, the editor
-reports the load failure and does not save over those files.
+### Editor writes
 
-`EditorScreen.kt` owns persistence; `LyricsNotepad.kt` owns editing.
-`EditorLyricsSession` serializes writes within an editor visit and rejects
-queued saves after the final exit save. `StagedFileWriter` syncs a complete
-temporary file before renaming it over the destination.
+`ProjectLyricsStorage` reads the newest accessible snapshot, including legacy lyric files.
+An empty snapshot counts as a draft. If every candidate fails to read, the editor
+reports the failure without saving a blank draft.
+
+`EditorSaveQueue` orders writes per project and survives screen disposal.
+Reopening uses pending lyrics and waits for queued metadata or beat changes.
+Renames follow queued edits. Deletion disables the project and waits for pending
+writes before removing the shared and local copies.
+
+`EditorLyricsSession` rejects writes after its final exit save.
+`StagedFileWriter` syncs a temporary file before replacing its destination.
+Metadata writes reject malformed existing JSON, including trailing data.
+
+`BeatImportJournal` pairs `.beat-import.tmp` with the intended metadata in
+`.beat-import.json`. Replacing `project.json` commits the import.
+Recovery publishes the staged audio if the record matches, or discards the
+unfinished import. A failed shared save leaves the local assignment intact.
 
 ### Shared lyric folder
 
-Home requires a connected folder before enabling project actions.
-`PersistentLyricsStorage` uses Android's Storage Access Framework. Selecting
-an existing `Ghostwriter` folder uses it directly; another folder receives
-a `Ghostwriter` subfolder.
+Connect a folder on Home to enable project actions. `PersistentLyricsStorage`
+uses Android's Storage Access Framework. Select `Ghostwriter` directly or choose
+a parent folder. The app creates or reuses its `Ghostwriter` subfolder.
 
-`DocumentProjectArchive` writes immutable, checksummed JSON snapshots of lyrics
-and metadata. It syncs and reads back a new save before pruning older saves.
-The shared folder survives uninstall; reconnect it after reinstall to restore
-project UUIDs and titles. Beats remain app-specific and require reassignment.
+Connection verifies a temporary write and read, then saves the folder URI
+before importing projects. `DocumentProjectArchive` writes checksummed JSON
+snapshots of lyrics and metadata. It reads each new snapshot back before pruning.
 
-Reconnection preserves local drafts that differ from their last verified shared
-save. Missing local lyrics recover from readable shared snapshots, retaining
-local metadata edits. `ProjectRestoreJournal` records original and intended
-file states so interrupted recovery can resume without overwriting later edits.
+| Condition | Recovery |
+| --- | --- |
+| Missing lyrics | Restore readable snapshots and retain local metadata edits. |
+| Newer shared save | Replace a complete local copy only if it still matches its checkpoint. |
+| Interrupted restore | `ProjectRestoreJournal` checks file states before resuming. |
+| Invalid snapshot contents | Fall back to an older verified snapshot when available. |
+| Unreadable project or malformed metadata | Warn about the affected project and continue with other projects. |
+| Snapshot read error | Skip backup for that project to avoid uploading stale lyrics. |
+| Lost folder permission | Reconnect the folder in Settings. |
+| Failed backup of a readable draft | Keep the local copy and show a warning on Home. |
 
-A failed shared save retains the local working copy and reports the failure.
-Reconnect successfully before uninstalling to preserve that draft outside app
-storage. Folder permission must be granted again after reinstall.
+**Before uninstalling**, resolve backup warnings and keep original audio
+separately. After reinstalling, grant access to the same folder to recover
+project IDs, lyrics and metadata. Reassign beats from the original files.
+
+### Android backup
+
+[`ProjectBackupAgent`](../app/src/main/java/com/prosincerity/ghostwriter/projects/data/ProjectBackupAgent.kt)
+uses [`projectBackupFiles`](../app/src/main/java/com/prosincerity/ghostwriter/projects/data/ProjectBackupFiles.kt)
+to select settings, lyric text, project metadata, archive checkpoints and lyric
+restore journals. Device settings and quota determine backup availability.
+
+Backup excludes beats, staging files, downloaded dictionaries, engine data and
+waveform caches. Android backup does not replace shared-folder recovery.
 
 ## Playback and waveforms
 
-`BeatPlaybackService` owns `BeatPlayer` and a framework `MediaSession`.
-The editor draws before binding to the service. Unbinding leaves started
-playback running; a foreground service and wake lock support background audio.
-Audio focus loss and headphone disconnection can pause playback.
-
-Opening another project, changing its beat, or renaming or deleting the playing
-project releases playback. Dismissing the app from Recents stops the service
-and removes media controls. Process death does not restart audio.
-Volume, loop mode, and playback position are session state.
+[Playback ownership](adr/0002-playback-ownership.md) defines the service lifecycle.
+`BeatPlayer` inspects audio on the IO dispatcher and uses `MediaPlayer.prepareAsync`.
+Only the active request can attach a prepared player.
 
 | Mode | Behavior |
 | --- | --- |
-| Off | Play to the physical end without repeating |
-| Whole beat | Default; loop with `MediaPlayer`, ignoring markers |
-| Markers | Seek to the loop start while preserving play/pause state |
+| Off | Play to the end once. |
+| Whole beat | Repeat the file with `MediaPlayer`. This is the default. |
+| Markers | Seek to the loop start and preserve the play or pause state. |
 
-Markers store frame indices, sample rate, and loop roles in `project.json`.
-`MarkerLoop.kt` resolves missing boundaries to zero or beat duration.
-The editor rejects empty or reversed ranges and transfers duplicate roles.
+`MarkerLoop.kt` defaults missing boundaries to the start or end of the audio.
+The editor rejects empty or reversed ranges. Markers can store frame indices,
+sample rates and loop roles.
 
-Valid markers prepare PCM off the UI thread through `MediaExtractor` and
-`MediaCodec`. `PcmSource.kt` selects memory storage up to 8 MiB or a disk-backed
-`PcmRingBuffer` with worker prefetch. Preparation survives mode changes and
-marker edits; replacing the beat cancels it.
-
+`MediaExtractor` and `MediaCodec` decode marker audio off the UI thread.
+`PcmSource.kt` keeps up to 8 MiB in memory and uses `PcmRingBuffer` for larger data.
 `SmoothLoopPlayback` feeds `AudioTrack` through `PcmLoopRenderer`.
-The renderer uses preallocated buffers without file I/O or decoding.
-An overlapping crossfade reduces clicks and shortens each repeat by up to
-3 ms. Marker edits affect upcoming buffers; explicit seeks flush queued audio.
+Crossfading overlaps up to 3 ms of each repeat to reduce clicks.
 
-During preparation, `MediaPlayer` remains audible and controllable.
-PCM buffers silently before a short volume blend transfers playback at the
-live position. Paused audio stays paused. Preparation failure retains normal
-playback. The outputs have separate clocks; handoff is not sample-exact.
+`WaveformExtractor` decodes peaks. On API 35 or higher, eligible MP3 streams
+can use batch decoding with `c2.android.mp3.decoder`. Failed batches fall back
+to single-packet decoding. `WaveformCache` validates peaks under
+`waveforms/<UUID>/waveform.dat` in the Android cache directory.
 
-`WaveformExtractor.kt` decodes peaks off the UI thread. `WaveformCache.kt`
-validates cached peaks; `WaveformViewport.kt` handles zoom and seek calculations.
-The panel shows transport controls only after the player and waveform are ready.
-New imports can start audio while the long-file warning is open.
+The editor warns before processing audio with a known duration of at least
+five minutes. A new import can start playing while the warning is open.
+Waveform preparation has no percentage indicator.
 
 ## Typography
 
-`SystemFontCatalog.kt` discovers device fonts on Android 10 and later, filters
-for the device language and glyph coverage, and groups font families.
-Older devices or discovery failure offer System default. Unavailable saved
-font files fall back to monospace.
-
-Justified text uses zero letter spacing;
-the saved spacing remains available for other alignments.
-
-## Known limitations
-
-- Navigation resets after process death; rotation uses `configChanges`.
-- Initial lyric reads and the final editor save can block the main thread.
-- Beat replacement and metadata updates are separate writes; a metadata failure
-  can leave copied audio paired with old metadata.
-- Waveform extraction has no percentage progress.
+`SystemFontCatalog` discovers device fonts from API 29. Earlier devices and
+failed discovery use the system default. Missing saved font files fall back to
+monospace. Justified text uses zero letter spacing without changing the saved value.

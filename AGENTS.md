@@ -1,81 +1,94 @@
 # Ghostwriter contributor instructions
 
-This guide defines project constraints and the workflow for repository changes.
-
-## Required reading
-
-Read these files before modifying code:
-
-- [Architecture](documentation/README.md)
-- [Features](documentation/FEATURES.md)
-- [Project README](README.md)
-
-Repository documentation takes precedence over assumptions about Android design.
+Follow these rules when exploring the repository, changing files and verifying work.
 
 ## Project constraints
 
-- Never add AI features to the Android app or Google Play Services.
-- Keep features offline by default.
-- Minimize dependencies. Obtain explicit maintainer approval before replacing
-  simple implementations with larger libraries or frameworks.
-- Keep `SharedPreferences`, hand-rolled navigation, and `org.json` unless
-  specifically instructed otherwise.
-- Prefer Android/AOSP APIs where they adequately solve the problem.
-- Do not add ads, analytics, telemetry, social features, or monetization that
-  compromises software freedom. Accounts belong only to the optional sync work
-  listed in [Features](documentation/FEATURES.md#import-export-and-sync).
+- Keep the Android app offline by default. Use Kotlin, Jetpack Compose and
+  Material 3. Do not add AI features or depend on Google Play Services.
+- Prefer Android and AOSP APIs. Minimize dependencies. Get explicit maintainer
+  approval before replacing simple implementations with larger libraries or frameworks.
+- Keep [hand-rolled navigation and `SharedPreferences`](documentation/adr/0001-navigation-and-settings.md)
+  and `org.json` unless explicitly directed otherwise.
+- Exclude ads, analytics, telemetry, social features and monetization that compromises
+  software freedom. Limit accounts to [optional sync](documentation/FEATURES.md#import-export-and-sync).
 
-## Development workflow
+## Working on changes
 
-- Work on `dev`. Do not modify or merge into `main` without an explicit request.
-- Inspect the architecture before introducing abstractions.
-- Make focused changes. Do not refactor unrelated code.
-- Follow [Testing](documentation/TESTING.md) for verification scope, test design,
-  coverage gates, and device access. Documentation-only changes require diff
-  and command review, not Gradle or device execution.
-- Wait for Gradle builds and tests to finish before inspecting results.
-  Do not poll partial logs or stream intermediate output. Use completion
-  notifications or long blocking continuations when required.
+Work on `dev`. Modify or merge into `main` only on explicit request.
+Check the [feature checklist](documentation/FEATURES.md) for scope.
 
-## Commits
+Follow the [source layout](documentation/README.md#source-layout) for production
+and test code. Reserve the root package for navigation. If a package move
+exposes a dependency cycle, stop the move and report it.
 
-- Make one small, atomic commit per working step. Separate features, fixes,
-  refactors, and formatting changes.
-- Use Conventional Commits: `feat:`, `fix:`, `refactor:`, `docs:`, `test:`, or
-  `chore:`. Use the imperative mood and a subject of at most 50 characters.
-- Explain the reason in the body when it is not obvious.
-- Commit code only after compilation and the focused checks required by
-  [Testing](documentation/TESTING.md#verification-scope) pass.
-- Leave unrelated changes unstaged and report them to the maintainer.
-- Never commit secrets or generated files.
-- Never force-push or amend commits that have been pushed.
+Use Git's `mv` subcommand for moves. Update affected declarations, imports,
+manifests, JNI symbols, keep rules, coverage policy and documentation together.
 
-## Knowledge graph
+Preserve [project recovery](documentation/README.md#project-storage),
+[SDK and ABI support](documentation/SETUP_NOTES.md#requirements) and
+[update compatibility](documentation/RELEASING.md).
 
-Use the installed `graphify` skill before any other action when the user invokes
-`/graphify`. For codebase questions, query `graphify-out/graph.json` first when
-it exists:
+For dictionary changes, check the [archive format](documentation/DICTIONARIES.md#release-manifest-and-installation)
+or [native engine contract](documentation/ESPEAK_NATIVE.md#runtime-contract) as applicable.
+
+## Verification and commits
+
+- Follow the [verification scope](documentation/TESTING.md#verification-scope)
+  for each change. Compile code and pass focused checks before committing.
+- Use quiet, plain Gradle output unless diagnosing an issue or asked otherwise.
+  Wait for Gradle to finish before reviewing results.
+- Fix failures caused by the change and rerun affected checks. Report passes,
+  failures and any blocked or pending verification.
+- Make small, atomic commits. Separate features, fixes, refactors and formatting.
+  Use an imperative subject of at most 50 characters with `feat:`, `fix:`,
+  `refactor:`, `docs:`, `test:` or `chore:`. Explain non-obvious reasons in the body.
+- Leave unrelated changes unstaged and report them. Keep secrets and generated
+  output out of commits. Never force-push or amend pushed commits.
+
+## graphify
+
+When the user types `/graphify`, use the installed graphify skill or instructions
+before doing anything else.
+
+If `graphify-out/graph.json` exists, consult the graph before the first grep,
+search or source read for a codebase question. Include this rule in every
+subagent prompt that explores code. Skip the graph only for questions about
+stale or incorrect graph output or when the user explicitly requests it.
+
+Use `graphify-out/wiki/index.md` for broad navigation when available. Start
+cross-file questions with a query. Use paths for relationships, explanations
+for concepts and sections for Markdown headings.
 
 ```sh
-graphify query "How does lyric recovery work?"
+graphify query "How does the editor save lyrics?"
+graphify path ProjectStorage BeatImportJournal
+graphify explain ProjectStorage
+graphify section "Project storage"
 ```
 
-Use path and concept queries to narrow the result:
+For structural lookups, use targeted `file:line` results. Read only the indicated
+source lines. The `callers` lookup cross-checks with `rg`, so skip a second search.
 
 ```sh
-graphify path "EditorScreen" "ProjectStorage"
-graphify explain "BeatPlayer"
+graphify def recoverBeatImport
+graphify callers recoverBeatImport --depth 3
+graphify callees recoverBeatImport
+graphify chain loadMetadata recoverBeatImport
+graphify tests ProjectStorage
+graphify importers app/src/main/java/com/prosincerity/ghostwriter/projects/data/ProjectStorage.kt
+graphify outline app/src/main/java/com/prosincerity/ghostwriter/projects/data/ProjectStorage.kt
 ```
 
-- Dirty `graphify-out/` files are expected and do not justify skipping the graph.
-- Skip the graph only for stale or incorrect graph-output work, or at the
-  user's explicit request.
-- Use `graphify-out/wiki/index.md` for broad navigation when it exists.
-- Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review or
-  when scoped queries provide insufficient context.
+Read `graphify-out/GRAPH_REPORT.md` only for broad architecture reviews or
+when a query, path or explanation lacks context. Use the graph even when
+hooks or incremental updates leave changes in `graphify-out/`.
 
-After code changes, refresh the graph with AST extraction only:
+After code changes, refresh the graph using the AST-only update.
 
 ```sh
 graphify update .
 ```
+
+Rebuilds rewrite the entire `graph.json`. Expect large diffs when the graph
+is tracked. Do not flag them as churn or suggest skipping rebuilds or hooks.

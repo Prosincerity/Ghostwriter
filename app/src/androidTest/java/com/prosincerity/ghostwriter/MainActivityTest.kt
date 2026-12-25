@@ -7,7 +7,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.os.Bundle
 import java.io.File
-import com.prosincerity.ghostwriter.data.LyricArchiveTestProvider
+import com.prosincerity.ghostwriter.projects.data.LyricArchiveTestProvider
 import org.junit.Before
 import org.junit.After
 import android.content.Intent
@@ -33,12 +33,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.toArgb
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.prosincerity.ghostwriter.data.LyricTextSettings
-import com.prosincerity.ghostwriter.data.ProjectStorage
-import com.prosincerity.ghostwriter.data.PersistentLyricsStorage
-import com.prosincerity.ghostwriter.data.Settings
-import com.prosincerity.ghostwriter.ui.screens.GHOSTWRITER_REPOSITORY_URL
-import com.prosincerity.ghostwriter.ui.theme.GhostColorScheme
+import androidx.lifecycle.Lifecycle
+import com.prosincerity.ghostwriter.typography.LyricTextSettings
+import com.prosincerity.ghostwriter.projects.data.ProjectStorage
+import com.prosincerity.ghostwriter.settings.Settings
+import com.prosincerity.ghostwriter.about.GHOSTWRITER_REPOSITORY_URL
+import com.prosincerity.ghostwriter.core.ui.theme.GhostColorScheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -74,6 +74,7 @@ class MainActivityTest {
     @After fun restoreLyricFolder() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         composeRule.activityRule.scenario.close()
+        kotlinx.coroutines.runBlocking { com.prosincerity.ghostwriter.editor.data.EditorSaveQueue.process.awaitIdle() }
         Settings.setPersistentLyricsFolder(context, originalFolder)
         context.contentResolver.call(Uri.parse("content://${LyricArchiveTestProvider.AUTHORITY}"), "clear", archiveScope, null)
     }
@@ -129,7 +130,9 @@ class MainActivityTest {
             composeRule.onNodeWithContentDescription("Settings").performClick()
             returnFolderFromPicker(tree, "Choose lyric folder")
             waitUntilTextExists("New project")
+            waitUntilTextDoesNotExist("Preparing your projects…")
             composeRule.onNodeWithText("New project").assertIsEnabled()
+            composeRule.onNodeWithText("Reconnect folder").assertDoesNotExist()
         } finally {
             composeRule.activity.contentResolver.releasePersistableUriPermission(tree,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
@@ -139,10 +142,45 @@ class MainActivityTest {
     }
 
     @Test
+    fun disconnectedNewFolderCannotReusePreviousHomeActions() {
+        val context = composeRule.activity
+        val title = uniqueProjectTitle("Local draft")
+        val project = ProjectStorage.createProject(context, title)
+        val scope = "$archiveScope-new"
+        val tree = DocumentsContract.buildTreeDocumentUri(LyricArchiveTestProvider.AUTHORITY, scope)
+        val provider = Uri.parse("content://${LyricArchiveTestProvider.AUTHORITY}")
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        instrumentation.context.grantUriPermission(context.packageName, tree, flags or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        try {
+            context.contentResolver.call(provider, "fault", scope, Bundle().apply {
+                putString("kind", "disconnectAfterProbe")
+            })
+            composeRule.onNodeWithContentDescription("Settings").performClick()
+            returnFolderFromPicker(tree, "Choose lyric folder")
+            waitUntilTextExists("Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept.")
+            assertEquals(tree.toString(), Settings.getPersistentLyricsFolder(context))
+            composeRule.onNodeWithText("New project").assertIsNotEnabled()
+            composeRule.onNodeWithText(title).assertIsNotEnabled()
+
+            context.contentResolver.call(provider, "fault", scope, null)
+            returnFolderFromPicker(tree)
+            waitUntilTextDoesNotExist("Choose folder")
+            composeRule.onNodeWithText(title).assertIsEnabled()
+        } finally {
+            deleteProject(context, project.name)
+            context.contentResolver.releasePersistableUriPermission(tree, flags)
+            instrumentation.context.revokeUriPermission(tree, flags)
+            context.contentResolver.call(provider, "clear", scope, null)
+        }
+    }
+
+    @Test
     fun duplicateProjectName_opensExistingLyricsWithoutCreatingAnotherProject() {
         val title = uniqueProjectTitle("Existing")
         val project = ProjectStorage.createProject(composeRule.activity, title)
-        assertTrue(ProjectStorage.saveManual(project, title, "original lyrics", 3))
+        assertTrue(ProjectStorage.saveManual(project, "original lyrics", 3))
         try {
             composeRule.activityRule.scenario.recreate()
             waitUntilTextExists(title)
@@ -155,7 +193,7 @@ class MainActivityTest {
             })
             composeRule.onNodeWithContentDescription("Back").performClick()
         } finally {
-            ProjectStorage.deleteProject(composeRule.activity, project.name)
+            deleteProject(composeRule.activity, project.name)
         }
     }
 
@@ -194,8 +232,8 @@ class MainActivityTest {
             assertTrue(ProjectStorage.projectDir(context, renamed).isDirectory)
         } finally {
             setArchiveFault(null)
-            ProjectStorage.deleteProject(context, title)
-            ProjectStorage.deleteProject(context, renamed)
+            deleteProject(context, title)
+            deleteProject(context, renamed)
         }
     }
 
@@ -231,7 +269,7 @@ class MainActivityTest {
             composeRule.onNodeWithText("Choose folder").assertIsEnabled()
             assertTrue(project.exists())
         } finally {
-            ProjectStorage.deleteProject(context, project.name)
+            deleteProject(context, project.name)
         }
     }
 
@@ -241,14 +279,18 @@ class MainActivityTest {
         val legacy = File(ProjectStorage.rootDir(context), uniqueProjectTitle("Unreadable legacy"))
         assertTrue(File(legacy, "project.json").mkdirs())
         File(legacy, "project.json/keep").writeText("preserve")
+        val title = uniqueProjectTitle("Healthy")
+        val healthy = ProjectStorage.createProject(context, title)
         try {
             composeRule.activityRule.scenario.recreate()
-            waitUntilTextExists("Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept.")
+            waitUntilTextExists("Couldn't load: ${legacy.name}.")
             waitUntilTextDoesNotExist("Preparing your projects…")
-            composeRule.onNodeWithText("New project").assertIsNotEnabled()
-            composeRule.onNodeWithText("Choose folder").assertIsEnabled()
+            composeRule.onNodeWithText("New project").assertIsEnabled()
+            composeRule.onNodeWithText(title).assertIsEnabled()
+            composeRule.onNodeWithText("Reconnect folder").assertIsEnabled()
             assertEquals("preserve", File(legacy, "project.json/keep").readText())
         } finally {
+            deleteProject(context, healthy.name)
             legacy.deleteRecursively()
         }
     }
@@ -261,6 +303,31 @@ class MainActivityTest {
             assertTrue(theme.resolveAttribute(android.R.attr.windowBackground, background, true))
             val drawable = composeRule.activity.getDrawable(background.resourceId) as ColorDrawable
             assertEquals(GhostColorScheme.background.toArgb(), drawable.color)
+        }
+    }
+
+    @Test
+    fun stoppingActivity_savesLatestLyricsBeforeTheAutosaveTick() {
+        val title = uniqueProjectTitle("Background draft")
+        val context = composeRule.activity
+        val oldInterval = Settings.getAutosaveIntervalSeconds(context)
+        try {
+            Settings.setAutosaveIntervalSeconds(context, 300)
+            createProject(title)
+            val project = ProjectStorage.projectDir(context, title)
+            for (lyrics in listOf("Draft before switching apps", "Edited after returning")) {
+                composeRule.onNode(hasSetTextAction()).performTextReplacement(lyrics)
+                composeRule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+                composeRule.waitUntil(5_000) { ProjectStorage.loadLatest(project) == lyrics }
+                composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+                composeRule.onNodeWithText(lyrics).assertExists()
+            }
+            composeRule.onNodeWithContentDescription("Back").performClick()
+        } finally {
+            composeRule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            composeRule.activityRule.scenario.recreate()
+            deleteProject(context, title)
+            Settings.setAutosaveIntervalSeconds(context, oldInterval)
         }
     }
 
@@ -280,7 +347,7 @@ class MainActivityTest {
             composeRule.onNodeWithContentDescription("Back").performClick()
             waitUntilTextExists(title)
         } finally {
-            ProjectStorage.deleteProject(composeRule.activity, title)
+            deleteProject(composeRule.activity, title)
         }
     }
 
@@ -295,7 +362,7 @@ class MainActivityTest {
         composeRule.onNodeWithText("Settings").assertExists()
 
         composeRule.onNodeWithText("Download Dictionaries").performScrollTo().performClick()
-        composeRule.onNodeWithText("Data sources, attribution, and licensing are listed in Settings → About Ghostwriter.").assertExists()
+        waitUntilTextExists("Data sources, attribution, and licensing are listed in Settings → About Ghostwriter.")
         composeRule.onNode(
             hasContentDescription("Download Wiktionary Kaikki for English") or
                 hasContentDescription("Wiktionary Kaikki installed for English"),
@@ -344,10 +411,11 @@ class MainActivityTest {
             composeRule.onNodeWithText("Center").performClick()
             composeRule.onNodeWithContentDescription("Back").performClick()
 
+            waitUntilTextExists("Keep these lyrics")
             composeRule.onNodeWithText("Keep these lyrics").assertExists()
             val results = mutableListOf<TextLayoutResult>()
             composeRule.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                it(results)
+                assertTrue(it(results))
             }
             val style = results.single().layoutInput.style
             assertEquals(FontFamily.Default, style.fontFamily)
@@ -357,7 +425,7 @@ class MainActivityTest {
             waitUntilTextExists(projectTitle)
         } finally {
             Settings.setLyricTextSettings(composeRule.activity, originalSettings)
-            ProjectStorage.deleteProject(composeRule.activity, projectTitle)
+            deleteProject(composeRule.activity, projectTitle)
         }
     }
 
@@ -374,6 +442,7 @@ class MainActivityTest {
             waitUntilTextExists(projectTitle)
             composeRule.onNodeWithText("Recent").assertExists()
             composeRule.onNodeWithText(projectTitle).performClick()
+            waitUntilTextExists(projectTitle)
             composeRule.onNodeWithText(projectTitle).assertExists()
             composeRule.onNodeWithContentDescription("Back").performClick()
 
@@ -396,8 +465,8 @@ class MainActivityTest {
                 },
             )
         } finally {
-            ProjectStorage.deleteProject(composeRule.activity, projectTitle)
-            ProjectStorage.deleteProject(composeRule.activity, renamedTitle)
+            deleteProject(composeRule.activity, projectTitle)
+            deleteProject(composeRule.activity, renamedTitle)
         }
     }
 
@@ -414,14 +483,42 @@ class MainActivityTest {
             composeRule.onNodeWithContentDescription("Project options for $projectTitle").performClick()
             composeRule.onNodeWithText("Rename").performClick()
             composeRule.onNode(hasSetTextAction()).performTextReplacement(renamedTitle)
-            assertTrue(ProjectStorage.deleteProject(composeRule.activity, projectTitle))
+            assertTrue(deleteProject(composeRule.activity, projectTitle))
             composeRule.onNodeWithText("Rename").performClick()
 
             waitUntilTextDoesNotExist("Rename track")
             composeRule.onNodeWithText(projectTitle).assertExists()
         } finally {
-            ProjectStorage.deleteProject(composeRule.activity, projectTitle)
-            ProjectStorage.deleteProject(composeRule.activity, renamedTitle)
+            deleteProject(composeRule.activity, projectTitle)
+            deleteProject(composeRule.activity, renamedTitle)
+        }
+    }
+
+    @Test
+    fun deletingProject_disablesItsRowUntilTheSharedDeletionCompletes() {
+        val title = uniqueProjectTitle("Pending deletion")
+        val context = composeRule.activity
+        val provider = Uri.parse("content://${LyricArchiveTestProvider.AUTHORITY}")
+        createProject(title)
+        val project = ProjectStorage.projectDir(context, title)
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        waitUntilTextExists(title)
+        context.contentResolver.call(provider, "blockDelete", archiveScope, null)
+        try {
+            composeRule.onNodeWithContentDescription("Project options for $title").performClick()
+            composeRule.onNodeWithText("Delete").performClick()
+            composeRule.onNodeWithText("Delete").performClick()
+            composeRule.waitForIdle()
+            assertTrue(context.contentResolver.call(provider, "awaitDelete", archiveScope, null)!!.getBoolean("started"))
+
+            composeRule.onNodeWithText(title).assertIsNotEnabled()
+            composeRule.onNodeWithContentDescription("Project options for $title").assertIsNotEnabled()
+            composeRule.onNodeWithText("New project").assertIsEnabled()
+            assertTrue(project.isDirectory)
+        } finally {
+            context.contentResolver.call(provider, "releaseDelete", archiveScope, null)
+            waitUntilTextDoesNotExist(title)
+            deleteProject(context, project.name)
         }
     }
 
@@ -436,14 +533,19 @@ class MainActivityTest {
 
             composeRule.onNodeWithContentDescription("Project options for $projectTitle").performClick()
             composeRule.onNodeWithText("Delete").performClick()
-            assertTrue(ProjectStorage.deleteProject(composeRule.activity, projectTitle))
+            assertTrue(deleteProject(composeRule.activity, projectTitle))
             composeRule.onNodeWithText("Delete").performClick()
 
             waitUntilTextDoesNotExist("Delete project?")
             composeRule.onNodeWithText(projectTitle).assertExists()
         } finally {
-            ProjectStorage.deleteProject(composeRule.activity, projectTitle)
+            deleteProject(composeRule.activity, projectTitle)
         }
+    }
+
+    private fun deleteProject(context: android.content.Context, projectId: String): Boolean {
+        kotlinx.coroutines.runBlocking { com.prosincerity.ghostwriter.editor.data.EditorSaveQueue.process.awaitIdle() }
+        return ProjectStorage.deleteProject(context, projectId)
     }
 
     private fun createProject(projectTitle: String) {

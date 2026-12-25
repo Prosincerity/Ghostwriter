@@ -47,12 +47,12 @@ This project modifies the source data by:
 - combining entries from the English, German, and Turkish Wiktionary editions;
 - extracting headwords and IPA/audio-IPA values;
 - normalizing strings to Unicode NFC;
-- lowercasing headwords with fewer than two uppercase letters while preserving
-  multi-capital spellings;
+- excluding uppercase abbreviations before lowercasing retained headwords,
+  with Turkish dotted and dotless I handling;
 - deduplicating words and pronunciations;
 - removing unusable IPA placeholders and malformed records;
 - filtering product headwords with a shared curated Latin alphabet and
-  position-sensitive punctuation rules;
+  rejecting punctuation throughout normalized headwords;
 - validating and normalizing pronunciation notation;
 - regenerating malformed or unstressed Wiktionary pronunciations with eSpeak NG
   and placing replacements in separately identified eSpeak lists while keeping
@@ -62,7 +62,7 @@ This project modifies the source data by:
 - auditing valid Wiktionary pronunciations against eSpeak-generated IPA and
   moving extreme mismatches to the eSpeak list by default in build workflows
   (the report-only mode keeps them in the Wiktionary list); and
-- deriving reversed IPA and vowel-only search values for rhyme indexes.
+- deriving reversible, space-separated phonetic token keys and vowel-only search values, and aggregating source notation and token diagnostics.
 
 If additional G2P systems or data sources are incorporated later, their
 provenance and the nature of those additions must also be documented.

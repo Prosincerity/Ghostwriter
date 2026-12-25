@@ -1,30 +1,31 @@
 # Ghostwriter
 
-Ghostwriter is a libre Android app for writing rap lyrics.
+Ghostwriter is an Android app for writing rap lyrics, playing beats and searching for rhymes offline.
 
-The app combines a lyric editor, local projects, beat playback, and dictionary
-search. See [Features](documentation/FEATURES.md) for implemented and planned work.
+## Start writing
 
-## Getting started
+1. On Home, select **Choose folder** and grant access to a folder for lyrics.
+2. Select **New project**, enter a title and select **Create**.
+3. Write in the editor. Use **Project Info** to add musical details or **Import beat** to select audio.
 
-Choose a lyric folder on Home before creating or opening a project.
-Use **Settings → Choose lyric folder** to reconnect or change the folder.
-See [Project storage](documentation/README.md#project-storage) for recovery,
-uninstall behavior, and save failures.
+For pronunciation search, [install a dictionary](documentation/DICTIONARIES.md#use-dictionaries).
+See the [feature checklist](documentation/FEATURES.md) for implemented and planned work.
 
-## Build and contribute
+## Recover projects
 
-- [Build setup](documentation/SETUP_NOTES.md): requirements and debug builds.
-- [Testing](documentation/TESTING.md): focused checks and merge gates.
-- [Contributor instructions](AGENTS.md): project constraints and commit rules.
-- [Releasing](documentation/RELEASING.md): APK verification and source distribution.
+Use **Settings → Choose lyric folder** to reconnect after reinstalling.
+The [storage guide](documentation/README.md#shared-lyric-folder) explains what the folder preserves
+and what to do if a backup fails.
 
-The [documentation index](documentation/README.md) describes the architecture
-and links to dictionary and native-engine guides.
+## Development
+
+- [Build a debug APK](documentation/SETUP_NOTES.md)
+- [Browse the architecture and guides](documentation/README.md)
+- [Contribute changes](AGENTS.md)
+- [Run checks](documentation/TESTING.md)
+- [Prepare a release](documentation/RELEASING.md)
 
 ## License
 
-Ghostwriter uses the GNU General Public License v3.0 or later
-(`GPL-3.0-or-later`); see [LICENSE](LICENSE).
-Third-party software and dictionary data have separate terms in
-[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Ghostwriter uses the [GNU General Public License v3.0 or later](LICENSE) (`GPL-3.0-or-later`).
+See [third-party licenses](THIRD_PARTY_LICENSES.md) for software and dictionary data terms.

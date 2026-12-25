@@ -1,41 +1,47 @@
 {
-  "tag": "kaikki-v20260920",
-  "releaseUrl": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/tag/kaikki-v20260920",
+  "tag": "kaikki-v20261030-r01",
+  "publishedAt": "2026-12-10T18:05:56Z",
   "languages": {
     "en": {
       "wiktionary": {
-        "file": "en_kaikki-v20260920.db.gz",
-        "sizeBytes": 8444921,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/en_kaikki-v20260920.db.gz"
+        "file": "en_kaikki-v20261030.db.gz",
+        "sizeBytes": 8771858,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/en_kaikki-v20261030.db.gz",
+        "sha256": "07ff2d3bca76549aa56f37464bbd154864a23e680ff0049ff2d7d30616fc4d89"
       },
       "espeak": {
-        "file": "en_espeak_kaikki-v20260920.db.gz",
-        "sizeBytes": 44559066,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/en_espeak_kaikki-v20260920.db.gz"
+        "file": "en_espeak_kaikki-v20261030.db.gz",
+        "sizeBytes": 44211327,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/en_espeak_kaikki-v20261030.db.gz",
+        "sha256": "226ef19bc31adff517cfdaabb726011761b47c368d0c407cb221be29ffe5f22a"
       }
     },
     "de": {
       "wiktionary": {
-        "file": "de_kaikki-v20260920.db.gz",
-        "sizeBytes": 47893013,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/de_kaikki-v20260920.db.gz"
+        "file": "de_kaikki-v20261030.db.gz",
+        "sizeBytes": 50385295,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/de_kaikki-v20261030.db.gz",
+        "sha256": "fb787fae01a9c1eaeb689e37b3c78f1fc111db29caa925acf37e9b632d4e0edb"
       },
       "espeak": {
-        "file": "de_espeak_kaikki-v20260920.db.gz",
-        "sizeBytes": 5688557,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/de_espeak_kaikki-v20260920.db.gz"
+        "file": "de_espeak_kaikki-v20261030.db.gz",
+        "sizeBytes": 5786777,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/de_espeak_kaikki-v20261030.db.gz",
+        "sha256": "4e773f0df5a96423712a87ec59b197b3964b3b359e8bcce97cd7af3c41a12858"
       }
     },
     "tr": {
       "wiktionary": {
-        "file": "tr_kaikki-v20260920.db.gz",
-        "sizeBytes": 1227264,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/tr_kaikki-v20260920.db.gz"
+        "file": "tr_kaikki-v20261030.db.gz",
+        "sizeBytes": 1274181,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/tr_kaikki-v20261030.db.gz",
+        "sha256": "18a56651b28a79d7d60a2b4a2186702e34ddd0b84fa284e710ffa19372ed2964"
       },
       "espeak": {
-        "file": "tr_espeak_kaikki-v20260920.db.gz",
-        "sizeBytes": 11720526,
-        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20260920/tr_espeak_kaikki-v20260920.db.gz"
+        "file": "tr_espeak_kaikki-v20261030.db.gz",
+        "sizeBytes": 11868057,
+        "url": "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/kaikki-v20261030-r01/tr_espeak_kaikki-v20261030.db.gz",
+        "sha256": "288d80e1764c7f443a334fa2591d8912c0df9e391891e29d38146851c7b344f6"
       }
     }
   }

@@ -1,149 +1,147 @@
 # Testing
 
-This guide defines verification scope, test design, device access, and coverage gates.
+Use this guide to select checks for a change and verify coverage before a merge.
 
 ## Verification scope
 
-Run checks locally, headless, and offline after caching dependencies and SDK components.
-The repository has no GitHub Actions test workflow.
-
-| Change stage | Required checks |
+| Change | Required checks |
 | --- | --- |
-| Documentation only | Review the diff, commands, identifiers, and links; do not run Gradle or device tests |
-| Code step | Compile and run JVM tests for the touched class; use Android compilation for Android-only code |
-| Logical code batch | Run the full JVM suite once |
-| Android-bound change | Run one relevant device class or method for media, SAF, Compose UI, or permissions |
-| Merge gate | Pass both full suites, combined and aggregated module gates, and changed-line coverage |
+| Documentation only | Review the diff, commands, identifiers and links. Skip Gradle and devices. |
+| App code | Compile the affected variant and run focused JVM tests for testable logic. |
+| Android behavior | Run a relevant device method or class for UI, media, storage or permission changes. |
+| Package moves | Run the Python tooling tests to check [package boundaries](README.md#source-layout). |
+| Merge | Pass the [coverage and merge gate](#coverage-and-merge-gate). |
 
-Do not rerun passing checks unless covered code changes. Reserve full Android
-and coverage runs for the merge gate. Fix or report failures; never skip,
-delete, or weaken a failing test to obtain a pass.
+A test task that compiles the changed code covers compilation. Broaden focused
+checks when changes span features. Reuse passing results only while the code
+and inputs stay unchanged. The maintainer runs the full suites manually at
+session end. Keep full suites and coverage tasks out of routine checks.
 
 ## Test design
 
-- For bug fixes, write and run a regression test first. Confirm failure comes
-  from the intended bug, then fix it and confirm the test passes.
-- Write tests alongside new logic; use test-first development when the design
-  is clear. Keep one behavior per test and assert observable outcomes.
-- Test private details or call order only when they form part of the contract.
-  A no-throw assertion is valid only when not throwing is the specified behavior.
-- Cover happy paths, empty/null/maximum/off-by-one boundaries, errors, invalid
-  input, and both outcomes of applicable decisions.
-- Keep UI and wiring thin. Put logic in UI-free classes; use many JVM tests,
-  fewer integration tests, and very few end-to-end tests.
-- Use controlled clocks, dispatchers, fakes, and isolated temporary storage.
-  Avoid shared mutable state, test-order dependencies, real time, network,
-  randomness, and pre-existing filesystem state.
-- Use idling, `waitUntil`, or explicit synchronization instead of sleeps.
-  Remove the cause of flakiness; do not add retries. Report flaky tests.
-- Require a written reason and linked issue for `@Ignore` or disabled tests.
-- Keep minimal fixtures beside tests. Use committed samples for parsers;
-  exclude secrets, real user data, and production endpoints.
-- Report tests taking more than a few seconds, with names and measured durations.
-  Retain test and coverage reports for review.
+- Cover observable behavior, boundaries and failure paths. For fixes, reproduce
+  the failure with a regression test where possible. Assert call order only when required.
+- Prefer JVM tests for independent logic. Use device tests for Android behavior.
+  Control time, storage and external inputs. Keep secrets, user data and production endpoints out of fixtures.
+- Use idling or `waitUntil` for UI synchronization. Investigate flaky tests.
+  Avoid sleeps and retries that hide failures.
+- Never weaken, skip or remove a test to get a pass. Document a reason and link
+  an issue for disabled tests. Retain reports and record flaky or slow cases by name and duration.
 
 ## Checks without a device
 
-Run from the repository root. Focused example:
+Run from the repository root after [build setup](SETUP_NOTES.md).
+Select a JVM class with the test filter.
 
 ```sh
-./gradlew --offline :app:testDebugUnitTest --tests '*ProjectStorageTest*'
+./gradlew --quiet --console=plain --offline :app:testDebugUnitTest \
+  --tests com.prosincerity.ghostwriter.projects.data.ProjectIdentityTest
 ```
 
-Full JVM batch check and Android test compilation:
+Choose Android test compilation, lint or tooling checks as needed.
 
 ```sh
-./gradlew --offline :app:testDebugUnitTest
-./gradlew --offline :app:assembleDebugAndroidTest
-```
-
-Run static analysis when relevant:
-
-```sh
-./gradlew --offline :app:lintDebug
-```
-
-Tooling checks and slow-test reporting:
-
-```sh
+./gradlew --quiet --console=plain --offline :app:assembleDebugAndroidTest
+./gradlew --quiet --console=plain --offline :app:lintDebug
 python3 -m unittest discover -s scripts -p 'test_*.py'
+```
+
+Find JVM reports in `app/build/reports/tests/` and lint reports in
+`app/build/reports/`. List JVM tests that took more than three seconds.
+
+```sh
 python3 scripts/report_slow_tests.py app/build/test-results
 ```
 
-JVM results are in `app/build/test-results/` and `app/build/reports/tests/`.
-Lint reports are in `app/build/reports/`.
-
 ## Device access
 
-In Distrobox, invoke ADB only through the SDK path below. Every ADB command and
-every tool invoking ADB, including connected Gradle tasks, requires elevated
-execution permission (`sandbox_permissions="require_escalated"`). Sandboxed
-ADB can crash in this environment.
+In Distrobox, use the SDK path below for ADB. Run **every** ADB invocation,
+including connected Gradle tasks and scripts that use ADB, with elevated
+permission (`sandbox_permissions="require_escalated"`). Sandboxed ADB can crash.
+Outside Distrobox, use the SDK from `local.properties`.
 
-Confirm an already connected emulator or physical device, then select its serial:
+Select a connected emulator or device. Pair and connect wireless devices first.
 
-```sh
+```bash
 ~/Android/Sdk/platform-tools/adb devices -l
 read -r -p 'Device serial: ' ANDROID_SERIAL
 export ANDROID_SERIAL
 ```
 
-Wireless debugging must already be paired and connected. Outside Distrobox,
-use ADB from the SDK configured in `local.properties`. If no device is available,
-compile Android tests and leave execution to the maintainer.
-
-Focused example; append `#methodName` to the class value to select a method:
+Run a focused class with `AndroidJUnitRunner`. Append `#` and a method name to
+the class to select one test.
 
 ```sh
-./gradlew --offline :app:connectedDebugAndroidTest \
-  -Pandroid.testInstrumentationRunnerArguments.class=com.prosincerity.ghostwriter.ui.screens.HomeScreenTest
+./gradlew --quiet --console=plain --offline :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.prosincerity.ghostwriter.projects.ui.HomeScreenTest
 ```
 
-Confirm the selected classes in `app/build/outputs/androidTest-results/connected/`.
-Android HTML reports are in `app/build/reports/androidTests/connected/`.
-The suite uses `AndroidJUnitRunner`, Espresso, and Compose UI testing.
+Confirm the selected tests in `app/build/outputs/androidTest-results/connected/`.
+Find HTML reports in `app/build/reports/androidTests/connected/`.
+Without a device, compile the Android tests and report device verification as
+pending. Compilation alone cannot satisfy the merge gate.
+
+### Targeted dictionary probe
+
+Install the debug app and [download the dictionaries](DICTIONARIES.md#use-dictionaries)
+first. The opt-in probe uses a separate test package. Running it directly
+through ADB preserves the app and installed indexes.
+
+```sh
+./gradlew --quiet --console=plain --offline -Pghostwriter.dictionaryProbe=true :app:assembleDebugAndroidTest
+~/Android/Sdk/platform-tools/adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+~/Android/Sdk/platform-tools/adb shell am instrument -w \
+  -e class com.prosincerity.ghostwriter.dictionary.data.TargetedWordsDictionaryProbeTest \
+  -e language de -e cases 'verlief:rief+verschlief,verkauf:kauf' \
+  com.prosincerity.ghostwriter.dictionaryprobe/androidx.test.runner.AndroidJUnitRunner
+~/Android/Sdk/platform-tools/adb logcat -d -s TargetedDictionaryProbe:I DictionaryBench:I '*:S'
+```
+
+| Argument | Meaning |
+| --- | --- |
+| `language` | Installed language code |
+| `mode` | Search mode, default `RHYME` |
+| `cases` | Comma-separated `query:expected:excluded` entries. Join words in each optional result list with `+`. |
+| `words` | Inspect pronunciations for `+`-separated words instead of searching. |
+| `all` | Set to `true` for both complete `DOUBLE_RHYME` sections. Separate constructed components with a space. |
+| `benchmark` | Set to `true` and supply `mode:query:page` cases, such as `RHYME:klang:0`. Pages start at zero. |
+
+A bare query reports the first page. The probe searches until it finds all
+expected matches or exhausts the results. Exclusions require every page.
+Compare `DictionaryBench` times, allocations, counts and hashes on the same
+device, build type and installed data.
 
 ## Coverage and merge gate
 
-Debug builds enable JaCoCo for both suites. Module gates use weighted counters,
-not averages of file percentages. Branchless modules have no branch gate.
+Select a [device](#device-access) and check that `origin/main` is up to date.
+Run both full suites and the module gates. Check the merge diff only if
+Gradle succeeds.
 
-| Scope | Instruction minimum | Branch minimum |
+```sh
+./gradlew --quiet --console=plain --offline :app:verifyDebugCoverage &&
+python3 scripts/coverage_policy.py \
+  --report app=app/build/reports/jacoco/combined/coverage.xml \
+  --aggregated-report app/build/reports/testAllSuitesWithDependencies/coverage-report/data/report-data.js \
+  --base-ref origin/main
+```
+
+Both commands must succeed. Changed executable Kotlin and Java production lines
+require 80% coverage. Module gates use weighted counters and skip branch checks
+for modules without branches.
+
+| Module | Instructions | Branches |
 | --- | --- | --- |
 | Default, including `app` | 80% | 70% |
-| Logic-heavy modules | 90% | 85% |
+| `domain`, `data`, `parsing`, `logic` and additional `--logic-module` selections | 90% | 85% |
 
-Modules named `domain`, `data`, `parsing`, or `logic` use the stricter gates.
-Pass other logic-heavy module names with `--logic-module` to the checker.
-New or changed executable production Kotlin/Java lines require 80% diff coverage.
-
-[Coverage configuration](../gradle/coverage.gradle.kts) defines the tasks below.
-[Policy exclusions](../gradle/coverage-policy.json) cover plain data holders,
-generated resource/build classes, and previews. Keep exclusions narrow; never
-exclude handwritten logic. Justify threshold changes and new exclusions explicitly.
-
-| Task | Report under `app/build/reports/` |
+| [Gradle task](../gradle/coverage.gradle.kts) | Report under `app/build/reports/` |
 | --- | --- |
 | `jacocoDebugUnitReport` | `jacoco/unit/html/index.html` |
 | `jacocoDebugAndroidReport` | `jacoco/android/html/index.html` |
 | `jacocoDebugCombinedReport` | `jacoco/combined/html/index.html` |
-| `createAggregatedCoverageReport` | `aggregated_code_coverage_html_report/global/index.html` |
+| `testAllSuitesWithDependencies` | `testAllSuitesWithDependencies/coverage-report/index.html` |
 
 Each filtered report writes `coverage.xml` beside `html/`. The dashboard shows
-unfiltered data; policy verification applies exclusions. Device-dependent report
-tasks follow the device rules above and can run full suites. Do not use them per step.
-
-On the selected device, run both suites and generate all gate reports:
-
-```sh
-./gradlew --offline :app:verifyDebugCoverage --console=plain -Dorg.gradle.logging.level=lifecycle
-python3 scripts/coverage_policy.py \
-  --report app=app/build/reports/jacoco/combined/coverage.xml \
-  --aggregated-report app/build/reports/aggregated_code_coverage_html_report/global/data/report-data.js \
-  --base-ref origin/main
-```
-
-The Gradle gate checks module minimums; the Python invocation also checks the
-merge diff. Require both coverage success and Gradle's `BUILD SUCCESSFUL`.
-Saved reports are evidence only for the code and execution data that produced them.
-Fixture suites do not replace the [release runtime checks](RELEASING.md#runtime-checks).
+unfiltered data. Verification applies the [coverage policy](../gradle/coverage-policy.json).
+Justify threshold changes and new exclusions. Never exclude handwritten logic.
+Complete the [release device checks](RELEASING.md#device-checks) before distribution.

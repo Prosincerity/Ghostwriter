@@ -1,67 +1,51 @@
 # Features
 
-This checklist records implemented features and planned work.
+This checklist marks features as **Implemented** (checked) or **Planned** (unchecked).
 
-Checked items are **Implemented**. Unchecked items are **Planned** and have no
-release commitment. [Contributor instructions](../AGENTS.md#project-constraints)
-define project constraints and non-goals.
+See [project constraints](../AGENTS.md#project-constraints) for non-goals.
 
 ## Projects and lyrics
 
-- [x] **Lyric editor:** edit lyrics in a full-screen notepad.
-- [x] **Project management:** create, rename, delete, and reopen projects.
-- [x] **Local persistence:** save manually, autosave at a configurable interval,
-  and save on editor exit; configure the number of rotating backups.
-- [x] **Shared lyric folder:** retain lyrics and project metadata outside app
-  storage. See [Project storage](README.md#project-storage) for recovery limits.
-- [x] **Project information:** store tempo, musical key, time signature, notes,
-  beat references, and timestamps.
-- [x] **Typography settings:** select a device font or System default, size,
-  line height, letter spacing, and alignment; preview changes in Settings.
-  Settings apply across projects and respect Android font scaling.
-- [x] **Dark interface:** use a dark Material 3 theme in either device appearance.
-- [ ] **Syllable counter:** show a left gutter with per-line counts,
-  independently selectable from bar numbers.
-- [ ] **Bar counter:** show a right gutter grouping pairs of lyric lines, with
-  an optional greyed-out `|` or `/` separator.
-- [ ] **Hyphenation:** split words automatically with a configurable separator
-  and an on/off toggle.
-- [ ] **Rhyme coloring:** assign consistent colors to matching syllables within a bar.
-- [ ] **Text-processing verification:** add JVM tests for counters, hyphenation,
-  and rhyme analysis, plus UI tests for gutter visibility and alignment.
+- [x] Create, reopen, rename and delete projects.
+- [x] Edit lyrics in a full-screen notepad.
+- [x] Save manually, at an interval, on activity stop and on editor exit.
+- [x] Configure the autosave interval and number of rotating backups.
+- [x] Save lyrics and project information in a [shared folder](README.md#shared-lyric-folder).
+- [x] Record tempo, musical key, time signature and notes.
+- [x] Preview and apply font, size, line height, letter spacing and alignment across projects.
+- [x] Use a dark interface in both Android appearance modes.
+- [ ] Show per-line syllable counts in a left gutter independent of bar numbers.
+- [ ] Number pairs of lines in a right gutter with an optional muted `|` or `/` separator.
+- [ ] Toggle automatic hyphenation and choose a separator.
+- [ ] Color matching syllables consistently within a bar.
+- [ ] Test counters, hyphenation and rhyme analysis on the JVM and gutter alignment on Android.
 
 ## Beats and playback
 
-- [x] **Beat import:** copy an audio file into a project.
-- [x] **Transport controls:** play, pause, restart, adjust volume, and mute.
-- [x] **Collapsible player:** minimize and reopen the Beat Player panel while
-  preserving playback and waveform zoom.
-- [x] **Background playback:** use notification and lock-screen controls;
-  pause for audio interruptions and stop when dismissed from Recents.
-- [x] **Waveform timeline:** seek, pan, zoom, and add, move, rename, or delete markers.
-- [x] **Loop modes:** select Off, Whole beat, or Markers; assign start and end
-  markers. See [Playback architecture](README.md#playback-and-waveforms).
-- [x] **Waveform preparation:** cache peaks, warn before long-file processing,
-  and provide cancellation and retry actions.
-- [x] **Interaction haptics:** provide native feedback for transport, marker,
-  and deletion actions while respecting system settings.
-- [ ] **Instrumentals library:** browse and reuse beats across projects.
-- [ ] **Android Auto:** browse project instrumentals through the media session.
+- [x] Import audio into a project and reassign the beat.
+- [x] Play, pause, restart, mute and adjust volume.
+- [x] Collapse and reopen the player without losing playback or waveform zoom.
+- [x] Control background playback from the notification and lock screen.
+- [x] Seek, pan and zoom on the waveform.
+- [x] Add, move, rename and delete markers. Assign loop boundaries.
+- [x] Switch between [loop modes](README.md#playback-and-waveforms).
+- [x] Warn before processing long files. Cancel or retry waveform preparation.
+- [x] Provide haptic feedback for transport, marker and deletion actions.
+- [ ] Browse and reuse beats from an instrumentals library.
+- [ ] Browse project instrumentals in Android Auto.
 
 ## Dictionaries
 
-- [x] **Pronunciation search:** download independent sources and search installed
-  data offline. See [Dictionaries](DICTIONARIES.md) for languages and modes.
-- [ ] **Definitions:** provide general word lookup alongside pronunciation search.
+- [x] Download, update and remove pronunciation sources independently.
+- [x] Search installed data offline using the [dictionary modes](DICTIONARIES.md#search-modes).
+- [ ] Look up word definitions.
 
 ## Import, export, and sync
 
-- [ ] **File import and export:** support plain text through Android's Storage
-  Access Framework; consider `.docx` and `.pdf` later.
-- [ ] **Optional sync:** use a user-provided backend or account while retaining
-  local writing and playback.
+- [ ] Import and export plain text through Android's Storage Access Framework.
+  Evaluate `.docx` and `.pdf` separately.
+- [ ] Offer optional sync through a user-provided backend or account. Keep local writing and playback available.
 
 ## About
 
-- [x] **Attribution:** display project information, source links, licenses,
-  and dictionary-data notices.
+- [x] Show project information, source links, licenses and dictionary notices.

@@ -1,8 +1,7 @@
 import groovy.json.JsonSlurper
 import org.gradle.testing.jacoco.tasks.JacocoReport
 
-// Apply in each Android module. These paths are the uninstrumented outputs
-// of the pinned AGP's built-in Kotlin compiler and javac, not jacocoDebug/dirs.
+// JaCoCo needs the pinned Android plugin's uninstrumented Kotlin and Java classes here.
 val policyFile = rootProject.file("gradle/coverage-policy.json")
 val policy = JsonSlurper().parse(policyFile) as Map<*, *>
 val exclusions = (policy["classExclusions"] as List<*>).map { it as String }
@@ -44,21 +43,21 @@ val combinedReport = registerCoverageReport("jacocoDebugCombinedReport", "combin
 tasks.register<Exec>("verifyAggregatedCoverage") {
     group = "verification"
     description = "Checks weighted module/variant minimums in the saved aggregated dashboard."
-    val reportFile = layout.buildDirectory.file("reports/aggregated_code_coverage_html_report/global/data/report-data.js")
+    val reportFile = layout.buildDirectory.file("reports/testAllSuitesWithDependencies/coverage-report/data/report-data.js")
     inputs.files(reportFile, policyFile, rootProject.file("scripts/coverage_policy.py"))
     commandLine("python3", rootProject.file("scripts/coverage_policy.py"),
         "--aggregated-report", reportFile.get().asFile)
-    mustRunAfter("createAggregatedCoverageReport")
+    mustRunAfter("testAllSuitesWithDependencies")
 }
 
-tasks.matching { it.name == "createAggregatedCoverageReport" }.configureEach {
+tasks.matching { it.name == "testAllSuitesWithDependencies" }.configureEach {
     finalizedBy("verifyAggregatedCoverage")
 }
 
 tasks.register<Exec>("verifyDebugCoverage") {
     group = "verification"
     description = "Runs both suites, emits separate and aggregated reports, and checks module minimums."
-    dependsOn(unitReport, androidReport, combinedReport, "createAggregatedCoverageReport")
+    dependsOn(unitReport, androidReport, combinedReport, "testAllSuitesWithDependencies")
     val reportFile = layout.buildDirectory.file("reports/jacoco/combined/coverage.xml")
     inputs.files(reportFile, policyFile, rootProject.file("scripts/coverage_policy.py"))
     commandLine("python3", rootProject.file("scripts/coverage_policy.py"),
