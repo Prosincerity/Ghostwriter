@@ -130,12 +130,49 @@ class MainActivityTest {
             composeRule.onNodeWithContentDescription("Settings").performClick()
             returnFolderFromPicker(tree, "Choose lyric folder")
             waitUntilTextExists("New project")
+            waitUntilTextDoesNotExist("Preparing your projects…")
             composeRule.onNodeWithText("New project").assertIsEnabled()
+            composeRule.onNodeWithText("Reconnect folder").assertDoesNotExist()
         } finally {
             composeRule.activity.contentResolver.releasePersistableUriPermission(tree,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             instrumentation.context.revokeUriPermission(tree,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+    }
+
+    @Test
+    fun disconnectedNewFolderCannotReusePreviousHomeActions() {
+        val context = composeRule.activity
+        val title = uniqueProjectTitle("Local draft")
+        val project = ProjectStorage.createProject(context, title)
+        val scope = "$archiveScope-new"
+        val tree = DocumentsContract.buildTreeDocumentUri(LyricArchiveTestProvider.AUTHORITY, scope)
+        val provider = Uri.parse("content://${LyricArchiveTestProvider.AUTHORITY}")
+        val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        instrumentation.context.grantUriPermission(context.packageName, tree, flags or
+            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
+        try {
+            context.contentResolver.call(provider, "fault", scope, Bundle().apply {
+                putString("kind", "disconnectAfterProbe")
+            })
+            composeRule.onNodeWithContentDescription("Settings").performClick()
+            returnFolderFromPicker(tree, "Choose lyric folder")
+            waitUntilTextExists("Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept.")
+            assertEquals(tree.toString(), Settings.getPersistentLyricsFolder(context))
+            composeRule.onNodeWithText("New project").assertIsNotEnabled()
+            composeRule.onNodeWithText(title).assertIsNotEnabled()
+
+            context.contentResolver.call(provider, "fault", scope, null)
+            returnFolderFromPicker(tree)
+            waitUntilTextDoesNotExist("Choose folder")
+            composeRule.onNodeWithText(title).assertIsEnabled()
+        } finally {
+            deleteProject(context, project.name)
+            context.contentResolver.releasePersistableUriPermission(tree, flags)
+            instrumentation.context.revokeUriPermission(tree, flags)
+            context.contentResolver.call(provider, "clear", scope, null)
         }
     }
 

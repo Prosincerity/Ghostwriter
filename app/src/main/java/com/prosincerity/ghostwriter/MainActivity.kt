@@ -52,6 +52,9 @@ private sealed class Screen {
     data class Dictionary(val projectId: String) : Screen()
 }
 
+// Picking the same URI again is a new request, including after a failed connection.
+private class FolderSelection(val uri: Uri)
+
 class MainActivity : ComponentActivity() {
     internal var externalIntentLauncher: (Intent) -> Unit = ::startActivity
 
@@ -116,28 +119,38 @@ private fun GhostwriterApp(
         projects = ids
     }
 
-    LaunchedEffect(context) {
+    var selection by remember { mutableStateOf<FolderSelection?>(null) }
+
+    // Only the latest request may publish Home state. A picker result supersedes startup.
+    val request = selection
+    LaunchedEffect(context, request) {
+        val selected = request?.uri
         try {
-            val folder = withContext(Dispatchers.IO) { Settings.getPersistentLyricsFolder(context) }
-            if (folder != null) {
-                try {
-                    refreshProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.reconcile(context, folder.toUri()) })
-                    storageReady = true
-                } catch (failure: Exception) {
-                    if (failure is kotlinx.coroutines.CancellationException) throw failure
-                    refreshProjects()
-                    storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
-                }
-            } else {
-                refreshProjects(withContext(Dispatchers.IO) {
-                    Reconciliation(ProjectStorage.migrateLegacyProjects(ProjectStorage.rootDir(context)))
-                })
+            val result = withContext(Dispatchers.IO) {
+                if (selected == null) PersistentLyricsStorage.reconcileSelected(context)
+                else PersistentLyricsStorage.connect(context, selected)
             }
+            refreshProjects(result ?: withContext(Dispatchers.IO) {
+                Reconciliation(ProjectStorage.migrateLegacyProjects(ProjectStorage.rootDir(context)))
+            })
+            storageReady = result != null
         } catch (failure: Exception) {
             if (failure is kotlinx.coroutines.CancellationException) throw failure
-            storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
+            val active = withContext(Dispatchers.IO) { Settings.getPersistentLyricsFolder(context) }
+            if (selected != null && selected.toString() != active) {
+                // The picker failed before changing the destination. The old connection is intact.
+                storageError = "Couldn't save to this folder. Choose a writable folder on your device. Local drafts have been kept."
+            } else {
+                storageReady = false
+                storageError = "Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept."
+                try {
+                    refreshProjects()
+                } catch (_: java.io.IOException) {
+                    // Local storage is also unavailable. Keep existing rows disabled.
+                }
+            }
         } finally {
-            storageLoading = false
+            if (selection === request) storageLoading = false
         }
     }
 
@@ -148,19 +161,11 @@ private fun GhostwriterApp(
     }
 
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) coroutineScope.launch {
+        if (uri != null) {
             storageLoading = true
             storageError = null
             screen = Screen.Home
-            try {
-                refreshProjects(withContext(Dispatchers.IO) { PersistentLyricsStorage.connect(context, uri) })
-                storageReady = true
-            } catch (failure: Exception) {
-                if (failure is kotlinx.coroutines.CancellationException) throw failure
-                storageError = "Couldn't save to this folder. Choose a writable folder on your device. Local drafts have been kept."
-            } finally {
-                storageLoading = false
-            }
+            selection = FolderSelection(uri)
         }
     }
     val chooseFolder = {

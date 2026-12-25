@@ -5,6 +5,7 @@ import com.prosincerity.ghostwriter.settings.Settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.core.net.toUri
 import java.io.File
 import java.io.IOException
 
@@ -33,6 +34,13 @@ internal object PersistentLyricsStorage {
                 throw IOException("Couldn't remember the lyric folder")
             }
         }
+    }
+
+    /** Resolve the active folder under the same lock as connect, including across activity recreation. */
+    @Synchronized
+    fun reconcileSelected(context: Context): Reconciliation? {
+        val folder = Settings.getPersistentLyricsFolder(context) ?: return null
+        return reconcile(context, folder.toUri())
     }
 
     @Synchronized

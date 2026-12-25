@@ -164,6 +164,9 @@ public class LyricArchiveTestProvider extends ContentProvider {
                 if (!await(gate.release)) throw new IllegalStateException("Deletion fixture was not released");
             }
             if ("delete".equals(fault(id(parent)))) throw new IllegalArgumentException("Fixture refuses deletion");
+            if ("disconnectAfterProbe".equals(fault(id(parent))) && parent.getName().startsWith("check-")) {
+                faults.put(id(parent).split("/")[0], "nullChildren");
+            }
             deleteRecursively(parent); return result;
         }
         throw new UnsupportedOperationException(method);
