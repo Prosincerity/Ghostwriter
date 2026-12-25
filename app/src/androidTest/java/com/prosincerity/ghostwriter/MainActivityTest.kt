@@ -242,14 +242,18 @@ class MainActivityTest {
         val legacy = File(ProjectStorage.rootDir(context), uniqueProjectTitle("Unreadable legacy"))
         assertTrue(File(legacy, "project.json").mkdirs())
         File(legacy, "project.json/keep").writeText("preserve")
+        val title = uniqueProjectTitle("Healthy")
+        val healthy = ProjectStorage.createProject(context, title)
         try {
             composeRule.activityRule.scenario.recreate()
-            waitUntilTextExists("Couldn't access your lyric folder. Select it again to reconnect. Local drafts have been kept.")
+            waitUntilTextExists("Couldn't load: ${legacy.name}.")
             waitUntilTextDoesNotExist("Preparing your projects…")
-            composeRule.onNodeWithText("New project").assertIsNotEnabled()
-            composeRule.onNodeWithText("Choose folder").assertIsEnabled()
+            composeRule.onNodeWithText("New project").assertIsEnabled()
+            composeRule.onNodeWithText(title).assertIsEnabled()
+            composeRule.onNodeWithText("Reconnect folder").assertIsEnabled()
             assertEquals("preserve", File(legacy, "project.json/keep").readText())
         } finally {
+            deleteProject(context, healthy.name)
             legacy.deleteRecursively()
         }
     }
