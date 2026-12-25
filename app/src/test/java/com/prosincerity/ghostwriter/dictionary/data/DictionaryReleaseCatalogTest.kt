@@ -84,14 +84,41 @@ class DictionaryReleaseCatalogTest {
         }
     }
 
+    @Test fun bundledTagWithoutMarkerStillRefreshesAndCachesChecksums() = runBlocking {
+        val cache = temporary.root.resolve("release.json")
+        val remote = metadata("bundled", emptyList())
+        val catalog = DictionaryReleaseCatalog(cache, release("bundled"), DictionaryArchiveSource { url ->
+            val response = when (url) {
+                DictionaryReleaseCatalog.LATEST_URL -> remote.toString()
+                DictionaryReleaseCatalog.checksumUrl(remote) -> checksums("bundled")
+                else -> error("Unexpected request $url")
+            }
+            ByteArrayInputStream(response.toByteArray())
+        })
+
+        val refreshed = catalog.refresh()
+        assertEquals("bundled", refreshed.tag)
+        assertEquals(refreshed.toJson().toString(), cache.readText())
+    }
+
+    @Test fun bundledTagCannotOverrideAnExplicitIncompatibleMarker() {
+        val cache = temporary.root.resolve("release.json")
+        val bundled = release("bundled")
+        val catalog = DictionaryReleaseCatalog(cache, bundled, DictionaryArchiveSource { url ->
+            assertEquals(DictionaryReleaseCatalog.LATEST_URL, url)
+            ByteArrayInputStream(metadata("bundled", listOf(4)).toString().toByteArray())
+        })
+
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { catalog.refresh() } }
+        assertSame(bundled, catalog.release)
+        assertFalse(cache.exists())
+    }
+
     @Test fun unknownFormatsKeepTheLastCompatibleReleaseWithoutFetchingChecksums() {
         val cache = temporary.newFile()
         cache.writeText(release("v2").toJson().toString())
-        for (marker in listOf(null, "dictionary-format-4", "dictionary-format-3")) {
-            val remote = metadata("next")
-            val assets = remote.getJSONArray("assets")
-            if (marker != "dictionary-format-3") assets.remove(assets.length() - 2)
-            if (marker != null) assets.put(JSONObject().put("name", marker))
+        for (markers in listOf(emptyList(), listOf(4), listOf(3, 3), listOf(3, 4))) {
+            val remote = metadata("next", markers)
             val catalog = DictionaryReleaseCatalog(cache, release("v1"), DictionaryArchiveSource { url ->
                 assertEquals(DictionaryReleaseCatalog.LATEST_URL, url)
                 ByteArrayInputStream(remote.toString().toByteArray())
@@ -192,7 +219,7 @@ class DictionaryReleaseCatalogTest {
 
     private fun release(tag: String) = DictionaryReleaseCatalog.fromGithub(metadata(tag), checksums(tag))
 
-    private fun metadata(tag: String): JSONObject {
+    private fun metadata(tag: String, markers: List<Int> = listOf(3)): JSONObject {
         val assets = JSONArray()
         for (language in listOf("en", "de", "tr")) {
             for (source in listOf("", "espeak_")) {
@@ -202,7 +229,7 @@ class DictionaryReleaseCatalogTest {
                     .put("digest", "sha256:$hash"))
             }
         }
-        assets.put(JSONObject().put("name", "dictionary-format-3"))
+        for (format in markers) assets.put(JSONObject().put("name", "dictionary-format-$format"))
         assets.put(JSONObject().put("name", "SHA256SUMS")
             .put("browser_download_url", "https://github.com/Prosincerity/Ghostwriter-Dict/releases/download/$tag/SHA256SUMS"))
         return JSONObject().put("tag_name", tag).put("draft", false).put("prerelease", false)
