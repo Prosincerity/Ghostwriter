@@ -352,8 +352,7 @@ class EditorScreenTest {
             assertEquals("short.wav", ProjectStorage.loadMetadata(project, title).beatOriginalName)
             assertTrue(ProjectStorage.getProjectBeatFile(project)!!.isFile)
             composeRule.runOnIdle { assertEquals(1, failures) }
-            composeRule.onNodeWithText("No beat selected").assertExists()
-            composeRule.onNodeWithText("Import beat").assertIsEnabled()
+            waitUntilTextExists("short")
         } finally {
             failSave.set(false)
             releaseSave.countDown()
